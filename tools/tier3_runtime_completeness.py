@@ -47,7 +47,7 @@ def kill_existing():
 def launch_oracle() -> subprocess.Popen:
     if not ORACLE_EXE.exists():
         sys.exit(f'oracle build missing: {ORACLE_EXE}\n'
-                 f'  build with: msbuild smw.sln '
+                 f'  build with: python snesrecomp/tools/build_project.py '
                  f'-p:Configuration=Oracle -p:Platform=x64')
     kill_existing()
     time.sleep(0.5)

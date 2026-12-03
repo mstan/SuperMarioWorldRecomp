@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "executable": "SuperMarioWorldSNESRecomp",
+  "name": "Super Mario World",
+  "players": 2,
+  "identity": "rom_identity.txt",
+  "mods": "mods/preloaded",
+  "widescreen": true,
+  "netplay": true,
+  "foreign_controllers": true,
+  "content_helpers": [
+    {
+      "name": "smw-falcon-cache",
+      "entry": "tools/owner_ssb64/build_final_cache.py",
+      "exclude": [
+        "tkinter",
+        "numpy"
+      ],
+      "notices": [
+        "Pillow",
+        "PyInstaller"
+      ]
+    }
+  ],
+  "cover": "recomp/launcher/boxart.tga"
+}

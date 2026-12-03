@@ -22,3 +22,13 @@ default_enabled = false
 [[plugin]]
 feature = "msu1"
 id = "super-mario-world.msu1"
+
+[[resource]]
+feature = "msu1"
+id = "music_pack"
+label = "MSU-1 music pack"
+format = "file-or-directory"
+required = true
+identity = "snes.msu1.pack"
+file_patterns = "*.msu,*.MSU"
+file_description = "MSU-1 music pack"

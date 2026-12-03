@@ -1,7 +1,7 @@
 format_version = 1
 id = "super-mario-world.enhancement.widescreen"
 version = "1.0.0"
-name = "SMW Adaptive Widescreen"
+name = "Widescreen"
 author = "mstan"
 description = "An adaptive game view with fixed aspect ratios and a choice of screen-based or original enemy activation."
 license = "MIT"
@@ -14,7 +14,7 @@ rom_sha256 = "0838e531fe22c077528febe14cb3ff7c492f1f5fa8de354192bdff7137c27f5b"
 
 [[feature]]
 id = "widescreen"
-name = "Adaptive widescreen"
+name = "Widescreen"
 description = "Fit the game view to your screen, or choose a fixed aspect ratio."
 group = "Display"
 default_enabled = true

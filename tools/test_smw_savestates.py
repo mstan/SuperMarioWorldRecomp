@@ -15,7 +15,7 @@ exe = build / ('savestate_test.exe' if os.name == 'nt' else 'savestate_test')
 sources = ['test/falcon_harness/falcon_savestate_test.c', 'src/smw_cpu_infra.c',
            'src/smw_renderer.c', 'src/smw_renderer_hooks.c', 'src/smw_video.c',
            'src/mods/falcon/falcon_locomotion.c',
-           'src/mods/falcon/captain_falcon_foreign.c', 'src/foreign_controller.c']
+           'src/mods/falcon/captain_falcon_foreign.c', 'snesrecomp/runner/src/foreign_controller.c']
 subprocess.run([compiler, '-std=c11', '-O2', '-flto', '-fwhole-program',
                 '-ffunction-sections', '-fdata-sections', '-DSNESRECOMP_TRACE=0',
                 '-I.', '-Isrc', '-Isnesrecomp/runner/src', *sources,

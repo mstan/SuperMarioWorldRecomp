@@ -2,6 +2,7 @@
 #include "smw_rtl.h"
 #include "smw_renderer.h"
 #include "foreign_controller.h"
+#include "smw_replay.h"
 #include "mods/smw_falcon_plugin.h"
 #include "mods/coop/coop_runtime.h"
 #include "snes/saveload.h"
@@ -126,7 +127,13 @@ static void SmwOnStateLoaded(uint32 version) {
   s_smw_foreign_chunk_loaded = 0;
 }
 
+static bool SmwFrameBegin(uint32_t *inputs) {
+  if(!SmwCoopHostFrame(*inputs)) return false;
+  return SnesReplaySessionBegin(inputs);
+}
 const RtlGameInfo kSmwGameInfo = {
+  .frame_begin = SmwFrameBegin,
+  .frame_end = SnesReplaySessionEnd,
   .title = "smw",
   .initialize = NULL,
   .run_frame = &RunOneFrameOfGame,

@@ -49,7 +49,7 @@ def main():
     if result.returncode:raise RuntimeError(f'capture failed; see {out/"capture.log"}')
     captures=sorted((out/'logs').glob('*.replay'))
     if len(captures)<2:raise RuntimeError('test did not cover an independent mid-session checkpoint')
-    helper=Path(__file__).with_name('replay_diagnostic.py')
+    helper=Path(__file__).resolve().parents[1]/'snesrecomp/tools/replay_diagnostic.py'
     for index,capture in enumerate(captures):
         argv=[sys.executable,str(helper),str(capture),'--exe',str(exe),'--rom',str(rom),'--headless','--work-dir',str(out/f'replay-{index}')]
         with (out/f'replay-{index}.log').open('wb') as log:
