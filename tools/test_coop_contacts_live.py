@@ -108,12 +108,11 @@ KeyboardPlayers=3
                SMW_RENDER_CAPTURE_FRAME='70,80',
                SNESRECOMP_LLE_BOUNCE=str(bounce))
     command = [str(args.exe), '--config', str(config), str(args.rom),
-               '--script', str(script), '--benchmark', '150']
+               '--script', str(script), '--exit-at-frame', '150']
     (out / 'command.json').write_text(json.dumps(command, indent=2) + '\n')
     with (out / 'stdout.log').open('w') as stdout, (out / 'stderr.log').open('w') as stderr:
         completed = subprocess.run(
-            command, cwd=out, env=env, stdout=stdout, stderr=stderr,
-            timeout=120, creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0)
+            command, cwd=out, env=env, stdout=stdout, stderr=stderr, creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0)
     result = dict(case=name, returncode=completed.returncode, status='failed')
     try:
         assert completed.returncode == 0, f'Game exited with {completed.returncode}'

@@ -35,7 +35,7 @@ Use the repository's normal CMake build with its pinned submodules and a local
 US ROM. Regenerate existing banks first when switching from the old mod:
 
 ```sh
-bash tools/regen.sh --stock --no-tests
+bash snesrecomp/tools/regen_project.py --project-root . --stock --no-tests
 cmake -S . -B build-adaptive -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build-adaptive
 ```

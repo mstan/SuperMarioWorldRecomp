@@ -39,17 +39,10 @@ GEN_DIR = REPO / 'src' / 'gen'
 PORT = 4377  # debug_server.c default
 
 
-def kill_existing():
-    subprocess.run(['taskkill', '/F', '/IM', 'smw.exe'],
-                   capture_output=True, check=False)
-
-
 def launch_oracle() -> subprocess.Popen:
     if not ORACLE_EXE.exists():
         sys.exit(f'oracle build missing: {ORACLE_EXE}\n'
-                 f'  build with: python snesrecomp/tools/build_project.py '
-                 f'-p:Configuration=Oracle -p:Platform=x64')
-    kill_existing()
+                 '  This retired private oracle build is unavailable; use the shared native coverage capture or supply a separately authorized reference.')
     time.sleep(0.5)
     p = subprocess.Popen(
         [str(ORACLE_EXE), '--paused'],
@@ -188,7 +181,6 @@ def main() -> int:
             client.close()
     finally:
         proc.kill()
-        kill_existing()
 
     print(f'\n  collecting recomp function set from {GEN_DIR}/...')
     func_entries, intra_block_pcs = collect_recomp_function_set()

@@ -13,6 +13,9 @@
 #include "mods/coop/coop_storage.h"
 #include "mods/falcon/smw_falcon_presentation_runtime.h"
 #include "mod_runtime.h"
+#include "foreign_controller.h"
+#include "post_mortem.h"
+#include <stdio.h>
 #include <string.h>
 #ifdef SMW_COOP_BUILD
 #include "coop_patch.h"
@@ -46,7 +49,18 @@ static void rom_loaded(const uint8_t *rom,size_t size) {
   (void)rom; (void)size;
 #endif
 }
+static void crash_section(FILE *file) {
+  fprintf(file,"  \"smw\": {\"mode\": %u, \"init\": [%u,%u], \"sprites\": [",g_ram[0x100],g_ram[0x18000],g_ram[0x18001]);
+  for(int i=0;i<12;++i)fprintf(file,"%s%u",i?",":"",g_ram[0x9e+i]);
+  fputs("], \"status\": [",file);
+  for(int i=0;i<12;++i)fprintf(file,"%s%u",i?",":"",g_ram[0x14c8+i]);
+  fputs("]},\n",file);
+}
 static void ready(void) {
+  recomp_post_mortem_set_game_section(crash_section);
+  if(SmwCoopEnabled() && snes_foreign_active())
+    Die("Native co-op cannot run with a character replacement. Choose Mario or turn native co-op off.");
+
 #ifdef SMW_COOP_BUILD
   g_smw_video.enabled=false;
 #endif
@@ -85,7 +99,7 @@ static int draw(uint8_t *dst,size_t pitch,const uint8_t *stock,int w,int h,doubl
   return 1;
 }
 static void after(const SnesDesktopHostFrameStats *stats) {
-  snesrecomp_desktop_audio_diagnostics(SnesReplaySessionDiagnosticsEnabled(),stats,0);
+  (void)stats; /* The shared replay host reports audio once per real frame. */
 #if SNESRECOMP_ENABLE_LUA
   smw_fire_stream_tick();
 #endif
@@ -95,9 +109,17 @@ static void viewport(int w,int h,int dw,int dh,SnesDisplayViewport *out) {
   (void)w; (void)h; *out=SnesDisplayAspect_FitViewport(g_smw_viewport.aspect,dw,dh);
 }
 int main(int argc,char **argv) {
+  static const char *const required_mods[]={"super-mario-world.gameplay.native-coop",NULL};
   const SnesDesktopHostGame game={
+    .required_mod_packages=required_mods,
+#ifdef SMW_COOP_BUILD
+    .display_name="Super Mario World Co-op",.window_title="Super Mario World Co-op",
+    .launcher_title="Super Mario World Co-op",
+#else
     .display_name="Super Mario World",.window_title="Super Mario World",
-    .launcher_title="Super Mario World",.region="USA",
+    .launcher_title="Super Mario World",
+#endif
+    .region="USA",
     .rom_file=SNESRECOMP_ROM_FILE,.expected_sha256_hex=SNESRECOMP_ROM_EXPECTED_SHA256,
     .expected_crc32_hex=SNESRECOMP_ROM_EXPECTED_CRC32,.game_id=SNESRECOMP_ROM_GAME_ID,
     .build_version=SNESRECOMP_BUILD_VERSION,.game_info=&kSmwGameInfo,.num_players=2,
@@ -105,7 +127,7 @@ int main(int argc,char **argv) {
     #ifdef SMW_COOP_BUILD
     .prepare_rom=prepare_rom,
 #else
-    .widescreen_supported=1,
+
 #endif
     .display_aspect_supported=1,.shader_supported=1,
     .state_menu_hotkeys=1,.rewind_settings=1,.in_game_launcher=1,

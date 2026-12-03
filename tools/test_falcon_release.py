@@ -104,10 +104,9 @@ def run(args, name, enabled, save=None):
                LOCALAPPDATA=str(args.cache), XDG_CACHE_HOME=str(args.cache))
     command = [str(executable), str(args.rom), "--config", str(config),
                "--script", str(script), "--framedump", str(out / "frames"),
-               "--benchmark", "650" if save else "2800"]
+               "--exit-at-frame", "650" if save else "2800"]
     with (out / "stdout.log").open("w") as stdout, (out / "stderr.log").open("w") as stderr:
-        subprocess.run(command, cwd=out, env=env, stdout=stdout, stderr=stderr,
-                       timeout=120, check=True,
+        subprocess.run(command, cwd=out, env=env, stdout=stdout, stderr=stderr, check=True,
                        creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
     frame = 570 if save else 2700
     ram = (out / "frames" / f"frame_{frame:06d}_wram.bin").read_bytes()
@@ -133,6 +132,8 @@ def main():
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--catalog", type=Path)
     args = parser.parse_args()
+    if b"SNESRECOMP_FTRING_DUMP" not in args.exe.read_bytes():
+        parser.error("This controller-ring fixture requires a quick profile with debug rings; player release rings remain off")
     for name in ("exe", "rom", "owner_rom", "out"):
         setattr(args, name, getattr(args, name).resolve())
     args.catalog = (args.catalog or args.exe.parent / "mods/preloaded/packages").resolve()

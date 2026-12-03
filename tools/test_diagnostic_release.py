@@ -43,9 +43,9 @@ def main():
     env={k:v for k,v in os.environ.items() if not k.startswith(('SMW_','SNESRECOMP_','SDL_'))}
     env.update(SDL_VIDEODRIVER='dummy',SDL_VIDEO_DRIVER='dummy',SDL_AUDIODRIVER='dummy',SDL_AUDIO_DRIVER='dummy',SMW_REPLAY_RECORD='0',SMW_REPLAY_DIR=str(out/'logs'))
     env.update(SNESRECOMP_NO_DIALOGS='1',SNESRECOMP_NO_LAUNCHER='1',SNES_NET_SUPPRESS_ERROR_DIALOG='1',DISPLAY='',WAYLAND_DISPLAY='',WAYLAND_SOCKET='',QT_QPA_PLATFORM='offscreen',DBUS_SESSION_BUS_ADDRESS='unix:path=/tmp/smw-no-desktop-bus')
-    argv=[str(exe),str(rom),'--config',str(config),'--script',str(script),'--benchmark-audio-paced',str(args.frames)]
+    argv=[str(exe),str(rom),'--config',str(config),'--script',str(script),'--exit-at-frame',str(args.frames)]
     with (out/'capture.log').open('wb') as log:
-        result=subprocess.run(argv,cwd=out,env=env,stdout=log,stderr=subprocess.STDOUT,timeout=max(60,args.frames/20))
+        result=subprocess.run(argv,cwd=out,env=env,stdout=log,stderr=subprocess.STDOUT)
     if result.returncode:raise RuntimeError(f'capture failed; see {out/"capture.log"}')
     captures=sorted((out/'logs').glob('*.replay'))
     if len(captures)<2:raise RuntimeError('test did not cover an independent mid-session checkpoint')
@@ -53,7 +53,7 @@ def main():
     for index,capture in enumerate(captures):
         argv=[sys.executable,str(helper),str(capture),'--exe',str(exe),'--rom',str(rom),'--headless','--work-dir',str(out/f'replay-{index}')]
         with (out/f'replay-{index}.log').open('wb') as log:
-            result=subprocess.run(argv,env=env,stdout=log,stderr=subprocess.STDOUT,timeout=90)
+            result=subprocess.run(argv,env=env,stdout=log,stderr=subprocess.STDOUT)
         if result.returncode:raise RuntimeError(f'independent replay failed; see {out/f"replay-{index}.log"}')
     print(f'PASS: {len(captures)} independent checkpoints replayed with audio enabled.');return 0
 

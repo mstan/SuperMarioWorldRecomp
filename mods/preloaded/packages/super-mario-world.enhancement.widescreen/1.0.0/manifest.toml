@@ -32,17 +32,11 @@ default = "adaptive"
 value = "adaptive"
 label = "Fit to screen"
 
-[[option.choice]]
-value = "4_3"
-label = "4:3"
 
 [[option.choice]]
 value = "16_9"
 label = "16:9"
 
-[[option.choice]]
-value = "16_10"
-label = "16:10"
 
 [[option.choice]]
 value = "21_9"
@@ -52,13 +46,7 @@ label = "21:9"
 value = "32_9"
 label = "32:9"
 
-[[option.choice]]
-value = "48_9"
-label = "48:9"
 
-[[option.choice]]
-value = "100_9"
-label = "100:9"
 
 [[option]]
 feature = "widescreen"

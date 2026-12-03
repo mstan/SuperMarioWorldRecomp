@@ -107,7 +107,7 @@ must be invoked explicitly on this machine because PATH contains MSYS shims.
 $env:SNESRECOMP_ROOT='snesrecomp'
 $env:SNESRECOMP_ANALYSIS_BACKEND='python'
 $env:PYTHON='C:/Users/Matthew/AppData/Local/Programs/Python/Python312/python.exe'
-& C:\msys64\usr\bin\bash.exe tools/regen.sh --stock --no-tests
+& C:\msys64\usr\bin\bash.exe snesrecomp/tools/regen_project.py --project-root . --stock --no-tests
 & C:\msys64\mingw64\bin\cmake.exe -S . -B build-lua -G Ninja `
   -DCMAKE_MAKE_PROGRAM=C:/msys64/mingw64/bin/ninja.exe `
   -DCMAKE_C_COMPILER=C:/msys64/mingw64/bin/gcc.exe `

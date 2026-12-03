@@ -21,8 +21,8 @@ def main():
             ['pkg-config', '--cflags', '--libs', 'sdl3'], text=True))
     exe = build / ('input_config_test.exe' if os.name == 'nt' else 'input_config_test')
     subprocess.run([cc, '-std=c11', '-DSNESRECOMP_SDL3=1', '-DSDL_MAIN_HANDLED',
-                    '-ffunction-sections', '-fdata-sections', '-Isrc', '-Isnesrecomp/runner/src',
-                    'test/coop/input_config_test.c', 'src/config.c',
+                    '-ffunction-sections', '-fdata-sections', '-Isrc', '-Isnesrecomp/runner/src', '-Isnesrecomp/runner/src/desktop', '-Irecomp-ui/src',
+                    'test/coop/input_config_test.c', 'snesrecomp/runner/src/desktop/config.c',
                     'snesrecomp/runner/src/util.c', '-Wl,--gc-sections', *flags,
                     '-o', str(exe)], cwd=ROOT, check=True)
     env = os.environ.copy()

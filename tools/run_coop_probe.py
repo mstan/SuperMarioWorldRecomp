@@ -123,7 +123,7 @@ KeyboardPlayers=3
             env.pop(key, None)
     command = [str(args.exe), '--config', str(config), str(args.rom),
                '--script', str(script),
-               '--benchmark-audio-paced' if args.audio_paced else '--benchmark',
+               '--exit-at-frame' if args.audio_paced else '--exit-at-frame',
                str(args.frames)]
     if args.framedump is not None:
         command += ['--framedump', str(out / 'frames')]

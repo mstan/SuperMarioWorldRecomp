@@ -1,5 +1,5 @@
 // Exercise the real package scanner, saved selections and co-op activation.
-#include "smw_mod_catalog.h"
+#include "mod_catalog_fixture.h"
 #include "content_variant.h"
 extern "C" {
 #include "mods/coop/coop_runtime.h"

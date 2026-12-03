@@ -1,6 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 project(SuperMarioWorldSNESRecomp LANGUAGES C CXX)
-include("${CMAKE_CURRENT_SOURCE_DIR}/snesrecomp/cmake/SnesGame.cmake")
+set(SNESRECOMP_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/snesrecomp" CACHE PATH "Shared engine checkout")
+include("${SNESRECOMP_ROOT}/cmake/SnesGame.cmake")
 file(GLOB SMW_OVERRIDE_SOURCES CONFIGURE_DEPENDS overrides/*/*.c)
 set(SMW_TITLE_SOURCES
     src/main.c
@@ -41,6 +42,9 @@ set(SMW_TARGET SuperMarioWorldSNESRecomp)
 set(SMW_METADATA "${CMAKE_CURRENT_SOURCE_DIR}/title.json")
 set(SMW_DEFINITIONS SMW_DISABLE_LM=1 SMW_RASTER_TRACK_WRITES=1)
 if(SNESRECOMP_SELECTED_EXECUTABLE STREQUAL "SuperMarioWorldCoopSNESRecomp")
+    if(SNESRECOMP_ENABLE_LUA)
+        message(FATAL_ERROR "Lua fire stream and the IPS co-op cartridge cannot be combined")
+    endif()
     set(SMW_TARGET SuperMarioWorldCoopSNESRecomp)
     set(SMW_METADATA "${CMAKE_CURRENT_SOURCE_DIR}/title-coop.json")
     list(APPEND SMW_TITLE_SOURCES src/coop_patch.c)

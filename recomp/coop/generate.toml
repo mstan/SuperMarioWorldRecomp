@@ -10,15 +10,3 @@ sha256 = "ea9e06b2237b6ffd3df2a908fe4f8432124c79853f89669b615535ccf898d49a"
 [[prepare]]
 script = "tools/prepare_coop_cfg.py"
 args = ["--cfg-dir", "{cfg_dir}"]
-
-[[postprocess]]
-script = "tools/apply_renderer_hooks.py"
-args = ["--gen-dir", "{out_dir}"]
-
-[[postprocess]]
-script = "tools/apply_coop_hooks.py"
-args = ["--gen-dir", "{out_dir}"]
-
-[[postprocess]]
-script = "tools/apply_overrides.py"
-args = ["--check", "--gen-dir", "{out_dir}", "--manifest", "overrides/falcon/overrides.manifest"]

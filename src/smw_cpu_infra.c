@@ -128,8 +128,11 @@ static void SmwOnStateLoaded(uint32 version) {
 }
 
 static bool SmwFrameBegin(uint32_t *inputs) {
-  if(!SmwCoopHostFrame(*inputs)) return false;
-  return SnesReplaySessionBegin(inputs);
+  if(!SnesReplaySessionBegin(inputs)) return false;
+  if(SmwCoopHostFrame(*inputs)) return true;
+  /* A held frame is still a recorder observation, as in the original host. */
+  SnesReplaySessionEnd();
+  return false;
 }
 const RtlGameInfo kSmwGameInfo = {
   .frame_begin = SmwFrameBegin,

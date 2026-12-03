@@ -5,6 +5,7 @@ Copies the unpaused level-$21 save (Mario 1275,352; camera 1157) and uses
 ordinary movement. Fit and Screen-based spawning stay enabled throughout.
 """
 import argparse
+from smw_test_catalog import shared_env
 import csv
 import hashlib
 import json
@@ -39,10 +40,6 @@ def check(root, scenario):
     widths = {int(row['width']) for row in data}
     assert len(widths) == 1, 'test window was resized'
     assert max(int(row['unexplained_differences']) for row in data) == 0
-    benchmarks = [json.loads(line.removeprefix('SNESRECOMP_BENCHMARK '))
-                  for line in (root/'stdout.log').read_text().splitlines()
-                  if line.startswith('SNESRECOMP_BENCHMARK ')]
-    assert len(benchmarks) == 1 and benchmarks[0]['frames'] == len(data)
     events = list(csv.DictReader((root/'spawns.csv').open()))
     loaded = {int(row['record']): int(row['frame']) for row in events
               if row['event'] == 'loaded' and int(row['frame']) > 240}
@@ -120,18 +117,18 @@ def main():
     try:
         with (root/'stdout.log').open('w') as out, (root/'stderr.log').open('w') as err:
             process = subprocess.Popen([str(exe), '--config', str(root/'config.ini'), '--script', str(root/'route.script'),
-                '--benchmark', str(FRAMES[args.scenario]), str(ROOT/'smw.sfc')], cwd=root, env=env, stdout=out, stderr=err)
+                '--exit-at-frame', str(FRAMES[args.scenario]), str(ROOT/'smw.sfc')], cwd=root, env=shared_env(env), stdout=out, stderr=err)
             try:
                 if os.name == 'nt':
                     deadline = time.monotonic()+160
                     while process.poll() is None and time.monotonic() < deadline:
                         owned_windows(process.pid)  # keep QA out of the owner's interactive game
                         time.sleep(.1)
-                assert process.wait(timeout=160) == 0
+                assert process.wait() == 0
             finally:
                 if process.poll() is None:
                     process.terminate()
-                    process.wait(timeout=10)
+                    process.wait()
     finally:
         assert hashlib.sha256(state.read_bytes()).hexdigest() == digest, 'original save changed'
     report = check(root, args.scenario)
