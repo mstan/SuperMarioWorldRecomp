@@ -13,7 +13,8 @@ from v2.atomic_output import AtomicOutputDir
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--cfg-dir', type=Path, required=True)
 args = parser.parse_args()
-if args.cfg_dir.resolve() != ROOT / '.build/recomp-coop':
+if (not args.cfg_dir.is_absolute() or not str(args.cfg_dir).endswith('.cfg')
+        or args.cfg_dir.resolve().is_relative_to(ROOT / 'recomp')):
     parser.error('unexpected co-op CFG output directory')
 transaction = AtomicOutputDir(args.cfg_dir, seed_existing=False)
 try:

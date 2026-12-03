@@ -37,8 +37,20 @@ set(SMW_TITLE_SOURCES
 if(SNESRECOMP_ENABLE_LUA)
     list(APPEND SMW_TITLE_SOURCES src/lua_fire_stream.c)
 endif()
-snesrecomp_add_game(SuperMarioWorldSNESRecomp TIER2
+set(SMW_TARGET SuperMarioWorldSNESRecomp)
+set(SMW_METADATA "${CMAKE_CURRENT_SOURCE_DIR}/title.json")
+set(SMW_DEFINITIONS SMW_DISABLE_LM=1 SMW_RASTER_TRACK_WRITES=1)
+if(SNESRECOMP_SELECTED_EXECUTABLE STREQUAL "SuperMarioWorldCoopSNESRecomp")
+    set(SMW_TARGET SuperMarioWorldCoopSNESRecomp)
+    set(SMW_METADATA "${CMAKE_CURRENT_SOURCE_DIR}/title-coop.json")
+    list(APPEND SMW_TITLE_SOURCES src/coop_patch.c)
+    list(APPEND SMW_DEFINITIONS SMW_COOP_BUILD=1)
+endif()
+snesrecomp_add_game(${SMW_TARGET} TIER2 METADATA "${SMW_METADATA}"
     SOURCES ${SMW_TITLE_SOURCES} ${SMW_OVERRIDE_SOURCES}
     INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}"
-    DEFINITIONS SMW_DISABLE_LM=1 SMW_RASTER_TRACK_WRITES=1
+    DEFINITIONS ${SMW_DEFINITIONS}
     IDENTITY_SOURCES src/main.c src/smw_replay.c)
+if(SMW_TARGET STREQUAL "SuperMarioWorldCoopSNESRecomp")
+    snesrecomp_target_content_packs(${SMW_TARGET})
+endif()

@@ -8,6 +8,7 @@
 
 #include "cpu_state.h"
 #include "crc32.h"
+#include "content_pack.h"
 
 enum {
   kStockRomSize = 512 * 1024,
@@ -188,184 +189,20 @@ RecompReturn HleCoopInitializeLevelTilemaps(CpuState *cpu) {
   return interp_tier_run_call_frame(cpu, 0x05809Eu, 0x00A5ABu, 3, NULL);
 }
 
-static void SetError(char *error, size_t error_size, const char *format, ...) {
-  if (!error || error_size == 0) return;
-  va_list args;
-  va_start(args, format);
-  vsnprintf(error, error_size, format, args);
-  va_end(args);
-}
-
-static uint8_t *ReadFile(const char *path, size_t *size_out) {
-  FILE *file = fopen(path, "rb");
-  if (!file) return NULL;
-  if (fseek(file, 0, SEEK_END) != 0) { fclose(file); return NULL; }
-  long length = ftell(file);
-  if (length < 0 || fseek(file, 0, SEEK_SET) != 0) {
-    fclose(file);
-    return NULL;
-  }
-  uint8_t *data = (uint8_t *)malloc((size_t)length ? (size_t)length : 1);
-  if (!data) { fclose(file); return NULL; }
-  if ((size_t)length != fread(data, 1, (size_t)length, file)) {
-    free(data);
-    fclose(file);
-    return NULL;
-  }
-  fclose(file);
-  *size_out = (size_t)length;
-  return data;
-}
-
-static int EnsureCapacity(uint8_t **rom, size_t *capacity, size_t needed) {
-  if (needed <= *capacity) return 1;
-  if (needed > 16u * 1024u * 1024u) return 0;
-  uint8_t *grown = (uint8_t *)realloc(*rom, needed);
-  if (!grown) return 0;
-  memset(grown + *capacity, 0, needed - *capacity);
-  *rom = grown;
-  *capacity = needed;
-  return 1;
-}
-
-static int ApplyIps(uint8_t **rom, size_t *rom_size,
-                    const uint8_t *ips, size_t ips_size,
-                    char *error, size_t error_size) {
-  if (ips_size < 8 || memcmp(ips, "PATCH", 5) != 0) {
-    SetError(error, error_size, "Co-op patch is not a valid IPS file");
-    return 0;
-  }
-
-  size_t pos = 5;
-  while (1) {
-    if (pos + 3 > ips_size) {
-      SetError(error, error_size, "Co-op IPS ended before its EOF marker");
-      return 0;
-    }
-    if (memcmp(ips + pos, "EOF", 3) == 0) break;
-    if (pos + 5 > ips_size) {
-      SetError(error, error_size, "Co-op IPS has a truncated record header");
-      return 0;
-    }
-    size_t offset = ((size_t)ips[pos] << 16) |
-                    ((size_t)ips[pos + 1] << 8) | ips[pos + 2];
-    size_t length = ((size_t)ips[pos + 3] << 8) | ips[pos + 4];
-    pos += 5;
-
-    if (length == 0) {
-      if (pos + 3 > ips_size) {
-        SetError(error, error_size, "Co-op IPS has a truncated RLE record");
-        return 0;
-      }
-      length = ((size_t)ips[pos] << 8) | ips[pos + 1];
-      uint8_t value = ips[pos + 2];
-      pos += 3;
-      if (!length || offset > SIZE_MAX - length ||
-          !EnsureCapacity(rom, rom_size, offset + length)) {
-        SetError(error, error_size, "Co-op IPS contains an invalid RLE range");
-        return 0;
-      }
-      memset(*rom + offset, value, length);
-    } else {
-      if (pos + length > ips_size || offset > SIZE_MAX - length ||
-          !EnsureCapacity(rom, rom_size, offset + length)) {
-        SetError(error, error_size, "Co-op IPS contains an invalid data range");
-        return 0;
-      }
-      memcpy(*rom + offset, ips + pos, length);
-      pos += length;
-    }
-  }
-  return 1;
-}
-
-static int IsValidCoopOutput(const char *path) {
-  size_t size = 0;
-  uint8_t *data = ReadFile(path, &size);
-  if (!data) return 0;
-  int valid = size == kCoopRomSize && crc32_compute(data, size) == kCoopRomCrc32;
-  free(data);
-  return valid;
-}
-
-int CoopPreparePatchedRom(const char *stock_path, const char *ips_path,
-                          const char *output_path,
-                          char *error, size_t error_size) {
-  if (error && error_size) error[0] = '\0';
-  if (!stock_path || !ips_path || !output_path) {
-    SetError(error, error_size, "Missing co-op patch path");
-    return 0;
-  }
-  if (IsValidCoopOutput(output_path)) {
-    printf("[Co-op] Reusing patched ROM: %s\n", output_path);
-    return 1;
-  }
-
-  size_t raw_size = 0;
-  uint8_t *raw = ReadFile(stock_path, &raw_size);
-  if (!raw) {
-    SetError(error, error_size, "Unable to read stock ROM: %s", stock_path);
-    return 0;
-  }
-  size_t header = raw_size == kStockRomSize + 512 ? 512 : 0;
-  if (raw_size - header != kStockRomSize ||
-      crc32_compute(raw + header, raw_size - header) != kStockRomCrc32) {
-    free(raw);
-    SetError(error, error_size,
-             "The selected ROM is not Super Mario World (USA), CRC32 B19ED489");
-    return 0;
-  }
-
-  uint8_t *rom = (uint8_t *)malloc(kStockRomSize);
-  if (!rom) { free(raw); SetError(error, error_size, "Out of memory"); return 0; }
-  memcpy(rom, raw + header, kStockRomSize);
-  free(raw);
-  size_t rom_size = kStockRomSize;
-
-  size_t ips_size = 0;
-  uint8_t *ips = ReadFile(ips_path, &ips_size);
-  if (!ips) {
-    free(rom);
-    SetError(error, error_size, "Unable to read bundled co-op patch: %s", ips_path);
-    return 0;
-  }
-  int patched = ApplyIps(&rom, &rom_size, ips, ips_size, error, error_size);
-  free(ips);
-  if (!patched) { free(rom); return 0; }
-  if (rom_size != kCoopRomSize || crc32_compute(rom, rom_size) != kCoopRomCrc32) {
-    free(rom);
-    SetError(error, error_size, "Bundled co-op patch produced an unexpected ROM");
-    return 0;
-  }
-
-  char temporary[1200];
-  if (snprintf(temporary, sizeof(temporary), "%s.tmp", output_path) >=
-      (int)sizeof(temporary)) {
-    free(rom);
-    SetError(error, error_size, "Co-op output path is too long");
-    return 0;
-  }
-  FILE *out = fopen(temporary, "wb");
-  if (!out) {
-    free(rom);
-    SetError(error, error_size, "Unable to create co-op ROM: %s", output_path);
-    return 0;
-  }
-  size_t written = fwrite(rom, 1, rom_size, out);
-  int close_ok = fclose(out) == 0;
-  int wrote = written == rom_size && close_ok;
-  free(rom);
-  if (!wrote) {
-    remove(temporary);
-    SetError(error, error_size, "Unable to finish writing co-op ROM: %s", output_path);
-    return 0;
-  }
-  remove(output_path);
-  if (rename(temporary, output_path) != 0) {
-    remove(temporary);
-    SetError(error, error_size, "Unable to install co-op ROM: %s", output_path);
-    return 0;
-  }
-  printf("[Co-op] Patched stock ROM -> %s\n", output_path);
-  return 1;
+/* Verify and apply the committed patch to a new in-memory cartridge. */
+int CoopApplyPatch(uint8_t **rom,size_t *size,const char *path) {
+  if(!rom || !*rom || !size)return 0;
+  size_t header=*size==kStockRomSize+512?512:0;
+  if(*size-header!=kStockRomSize || crc32_compute(*rom+header,*size-header)!=kStockRomCrc32)return 0;
+  FILE *f=fopen(path,"rb");if(!f)return 0;
+  if(fseek(f,0,SEEK_END)){fclose(f);return 0;}
+  long n=ftell(f);
+  if(n<=0 || n>4*1024*1024 || fseek(f,0,SEEK_SET)){fclose(f);return 0;}
+  uint8_t *patch=malloc((size_t)n),*mapped=NULL;size_t mapped_size=0;
+  int ok=patch && fread(patch,1,(size_t)n,f)==(size_t)n;
+  fclose(f);char error[160];
+  if(ok)ok=cp_patch_apply(*rom+header,*size-header,patch,(size_t)n,&mapped,&mapped_size,error,sizeof(error));
+  free(patch);
+  if(!ok || mapped_size!=kCoopRomSize || crc32_compute(mapped,mapped_size)!=kCoopRomCrc32){free(mapped);return 0;}
+  free(*rom);*rom=mapped;*size=mapped_size;return 1;
 }

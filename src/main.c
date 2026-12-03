@@ -14,6 +14,12 @@
 #include "mods/falcon/smw_falcon_presentation_runtime.h"
 #include "mod_runtime.h"
 #include <string.h>
+#ifdef SMW_COOP_BUILD
+#include "coop_patch.h"
+static int prepare_rom(uint8_t **rom,size_t *size,const char *path) {
+  (void)path;return CoopApplyPatch(rom,size,"assets/patches/smw_coop.ips");
+}
+#endif
 #if defined(SNES_HAS_LOBBY_CLIENT)
 #include "netplay/snes_host_lobby.h"
 static const SnesHostLobbyOpts *lobby_options(void) {
@@ -41,6 +47,9 @@ static void rom_loaded(const uint8_t *rom,size_t size) {
 #endif
 }
 static void ready(void) {
+#ifdef SMW_COOP_BUILD
+  g_smw_video.enabled=false;
+#endif
   SmwRendererInstallHooks();
   if(!SmwCoopInstallHooks()) Die("Unable to install native co-op guest hooks");
   (void)SmwCoopPrepareStorage();
@@ -93,7 +102,12 @@ int main(int argc,char **argv) {
     .expected_crc32_hex=SNESRECOMP_ROM_EXPECTED_CRC32,.game_id=SNESRECOMP_ROM_GAME_ID,
     .build_version=SNESRECOMP_BUILD_VERSION,.game_info=&kSmwGameInfo,.num_players=2,
     .env_prefix="SMW",.sram_path="saves/save.srm",.debug_port=4377,
-    .widescreen_supported=1,.display_aspect_supported=1,.shader_supported=1,
+    #ifdef SMW_COOP_BUILD
+    .prepare_rom=prepare_rom,
+#else
+    .widescreen_supported=1,
+#endif
+    .display_aspect_supported=1,.shader_supported=1,
     .state_menu_hotkeys=1,.rewind_settings=1,.in_game_launcher=1,
     .create_spc_player=create_spc,.replay_session=&kSmwReplaySession,
     .on_rom_loaded=rom_loaded,.on_machine_ready=ready,.on_reset=reset,.on_shutdown=stop,

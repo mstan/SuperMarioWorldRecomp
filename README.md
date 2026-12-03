@@ -5,7 +5,7 @@ MSU-1 music, Gameplay Diagnostics and the optional Captain Falcon controller.
 The engine owns building, the launcher and release packaging.
 
 ```
-python snesrecomp/tools/build_project.py --help
+python snesrecomp/tools/build_game.py --help
 python snesrecomp/tools/package_game.py --help
 ```
 
@@ -19,5 +19,7 @@ Generation runs renderer hooks, native co-op hooks and guarded Falcon overrides,
 in that order. Generated code and original game images stay outside Git.
 
 Native co-op remains a mod in the ordinary executable. The older experimental
-IPS co-op variant's data and extraction recipe remain in `recomp/coop`; moving
-that separate executable onto the shared variant interface is deferred.
+IPS co-op executable uses the same engine entry with `--metadata title-coop.json`
+and a separate build directory. Its CFG is assembled in the build tree and its
+committed IPS is applied only to the in-memory cartridge. Its existing
+widescreen limitation remains; this source migration does not qualify that mode.
