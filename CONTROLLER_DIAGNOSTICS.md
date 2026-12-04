@@ -1,17 +1,9 @@
-# Controller detection reports
+# Controller diagnostics
 
-Connect the controller, then run `Collect-Controller-Diagnostics.cmd` from the
-extracted download. Press and release its buttons, move both sticks and use the
-D-pad during the first capture. The launcher then opens for a second capture:
-check its controller list and bindings, then close it. You do not need to select
-a ROM or save file, or start gameplay.
+Open the launcher's Controls page, assign the device to the intended player,
+and check its bindings. For a gameplay input report, enable Gameplay Diagnostics
+in Mods and reproduce the problem. Keep the generated diagnostic files with the
+steps and the controller's model name; review files before sharing them.
 
-The helper prints the path to a ZIP containing the device and launcher reports.
-Attach it to your issue and say whether Windows lists the controller as a game
-controller. Reports include raw USB joystick identities, SDL mapping status,
-button/axis/hat events, selected player devices, bindings and build hashes.
-They do not include your ROM or save files and do not upload automatically.
-Review the reports before sharing them.
-
-Reports normally live in `diagnostics` beside the game. If that folder cannot be
-written, the helper uses `%LOCALAPPDATA%\SuperMarioWorldRecomp\diagnostics`.
+The separate controller-report program from older downloads is retired. The
+current download uses the shared launcher and gameplay recorder.

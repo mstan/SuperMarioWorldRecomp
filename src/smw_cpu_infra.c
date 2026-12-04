@@ -137,11 +137,19 @@ static bool SmwFrameBegin(uint32_t *inputs) {
 const RtlGameInfo kSmwGameInfo = {
   .frame_begin = SmwFrameBegin,
   .frame_end = SnesReplaySessionEnd,
+#ifdef SMW_COOP_BUILD
+  .title = "smw_coop",
+#else
   .title = "smw",
+#endif
   .initialize = NULL,
   .run_frame = &RunOneFrameOfGame,
   .draw_ppu_frame = &SmwDrawPpuFrame,
+#ifdef SMW_COOP_BUILD
+  .save_name_prefix = "coop",
+#else
   .save_name_prefix = "save",
+#endif
   .state_save_extra = &SmwStateSaveExtra,
   .state_load_extra = &SmwStateLoadExtra,
   .on_state_loaded = &SmwOnStateLoaded,

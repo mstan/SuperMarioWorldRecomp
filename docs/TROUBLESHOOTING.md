@@ -199,7 +199,7 @@ longer depends on its freshness.
 ```
 $ python snesrecomp/tools/v2_emit.py --rom smw.sfc \
     --cfg-dir recomp --out-dir src/gen
-$ MSBuild smw.sln /p:Configuration=Release /p:Platform=x64 /m /v:minimal
+$ the shared `snesrecomp/tools/build_game.py` entry described in the README /p:Configuration=Release /p:Platform=x64 /m /v:minimal
 $ taskkill /F /IM smw.exe; build/bin-x64-Release/smw.exe
 ```
 
