@@ -90,8 +90,8 @@ static void ready(void) {
     Die("Native co-op cannot run with a character replacement. Choose Mario or turn native co-op off.");
 
 #ifdef SMW_COOP_BUILD
-  RtlSetSaveRoot("saves/ips-coop");
-  RtlEnsureSaveDir();
+  /* Only the default root: a replay keeps its own sandbox. */
+  if(!strcmp(RtlSaveRoot(),"saves")) {RtlSetSaveRoot("saves/ips-coop");RtlEnsureSaveDir();}
   g_smw_video.enabled=false;
 #endif
   SmwRendererInstallHooks();
