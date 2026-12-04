@@ -2,10 +2,11 @@
 #include "smw_rtl.h"
 #include "smw_renderer.h"
 #include "foreign_controller.h"
+#include "smw_replay.h"
 #include "mods/smw_falcon_plugin.h"
 #include "mods/coop/coop_runtime.h"
 #include "snes/saveload.h"
-#include "overrides/falcon/falcon_smw_adapter.h"
+#include "../overrides/falcon/falcon_smw_adapter.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -126,12 +127,29 @@ static void SmwOnStateLoaded(uint32 version) {
   s_smw_foreign_chunk_loaded = 0;
 }
 
+static bool SmwFrameBegin(uint32_t *inputs) {
+  if(!SnesReplaySessionBegin(inputs)) return false;
+  if(SmwCoopHostFrame(*inputs)) return true;
+  /* A held frame is still a recorder observation, as in the original host. */
+  SnesReplaySessionEnd();
+  return false;
+}
 const RtlGameInfo kSmwGameInfo = {
+  .frame_begin = SmwFrameBegin,
+  .frame_end = SnesReplaySessionEnd,
+#ifdef SMW_COOP_BUILD
+  .title = "smw_coop",
+#else
   .title = "smw",
+#endif
   .initialize = NULL,
   .run_frame = &RunOneFrameOfGame,
   .draw_ppu_frame = &SmwDrawPpuFrame,
+#ifdef SMW_COOP_BUILD
+  .save_name_prefix = "coop",
+#else
   .save_name_prefix = "save",
+#endif
   .state_save_extra = &SmwStateSaveExtra,
   .state_load_extra = &SmwStateLoadExtra,
   .on_state_loaded = &SmwOnStateLoaded,

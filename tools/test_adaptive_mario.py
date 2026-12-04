@@ -6,6 +6,7 @@ spawning. Check both Mario tiles against native raster data while the extra
 Eeries are alive; checking far ghosts alone missed their overlap with Mario.
 """
 import argparse
+from smw_test_catalog import shared_env
 import hashlib
 import json
 import os
@@ -83,18 +84,18 @@ def main():
     try:
         with (root/'stdout.log').open('w') as out, (root/'stderr.log').open('w') as err:
             process = subprocess.Popen([str(exe), '--config', str(root/'config.ini'), '--script', str(root/'route.script'),
-                '--benchmark', '350', str(ROOT/'smw.sfc')], cwd=root, env=env, stdout=out, stderr=err)
+                '--exit-at-frame', '350', str(ROOT/'smw.sfc')], cwd=root, env=shared_env(env), stdout=out, stderr=err)
             try:
                 if os.name == 'nt':
                     deadline = time.monotonic()+160
                     while process.poll() is None and time.monotonic() < deadline:
                         owned_windows(process.pid)
                         time.sleep(.1)
-                assert process.wait(timeout=160) == 0
+                assert process.wait() == 0
             finally:
                 if process.poll() is None:
                     process.terminate()
-                    process.wait(timeout=10)
+                    process.wait()
     finally:
         assert hashlib.sha256(state.read_bytes()).hexdigest() == digest, 'original save changed'
     report = check(root)

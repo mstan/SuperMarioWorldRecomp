@@ -12,6 +12,7 @@
 #include "snes/interp_bridge.h"   /* faithful LLE of the $806B main loop */
 #include "mods/falcon/smw_falcon_presentation_runtime.h"
 #include "mods/coop/coop_presentation.h"
+#include "mods/coop/coop_runtime.h"
 #include "util.h"
 
 /* The original $36 sprite slot targets DATA_01E41F, not a guest routine.
@@ -38,6 +39,7 @@ static SnesrecompExecutionMode smw_execution_mode(void) {
 }
 
 void SmwDrawPpuFrame(void) {
+  if (SmwCoopFrozen()) return;
   SmwRendererBeginFrame();
   SmwCoopPresentationPrepare();
   SimpleHdma hdma_chans[3];

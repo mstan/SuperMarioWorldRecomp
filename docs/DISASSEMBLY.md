@@ -199,7 +199,7 @@ accounted for 46 of the first run's 141 landings.
 ```sh
 python tools/ingest_smwdisx.py           # assemble, verify, rewrite cfgs
 python tools/smwdisx_compare.py          # check the decode against it
-bash  tools/regen.sh --stock --quick
+bash  snesrecomp/tools/regen_project.py --project-root . --stock --quick
 ```
 
 The importer is deterministic and writes only names, addresses and structural

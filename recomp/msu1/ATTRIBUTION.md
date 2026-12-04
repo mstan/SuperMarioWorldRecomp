@@ -49,7 +49,7 @@ SMW MSU+ or Plus Ultra will not line up with this build.
 
 The IPS patch is retained only as legacy reference material for Conn's homebrew
 behavior. The active regeneration pipeline no longer applies it:
-`tools/regen.sh` recompiles from your legally-obtained stock SMW (USA) ROM. The
+`snesrecomp/tools/regen_project.py --project-root .` recompiles from your legally-obtained stock SMW (USA) ROM. The
 recompiled build then runs on that stock ROM directly. No pack means authentic
 SPC audio; a matching pack plus the MSU-1 Audio mod streams music.
 

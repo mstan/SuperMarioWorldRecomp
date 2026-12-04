@@ -11,7 +11,7 @@ required sites during regeneration. Missing sites fail the build.
 
 The former `overrides/widescreen` renderer have been removed.
 Do not edit generated banks by hand. To migrate an existing generated tree,
-regenerate it with `tools/regen.sh --stock` before building this branch.
+regenerate it with `snesrecomp/tools/regen_project.py --project-root . --stock` before building this branch.
 
 The separate Falcon hooks remain runtime-gated. `tools/apply_overrides.py`
 installs only the Falcon manifest and its collision callbacks; it no longer

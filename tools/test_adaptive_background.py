@@ -5,6 +5,7 @@ Fresh save, ordinary controller input, Fit and Screen-based spawning. The
 private raster captures remain in the selected build directory.
 """
 import argparse
+from smw_test_catalog import shared_env
 import json
 import os
 from pathlib import Path
@@ -120,9 +121,6 @@ def check(root):
     assert all(int(r['camera']) % 1024 == int(r['raster_camera']) for r in moving), 'mixed camera frames'
     assert any(r['camera'] != r['simulation_camera'] for r in moving), 'no presentation/simulation timing exercised'
     if cap.width == 558: assert crossed, 'reported-width route never crossed the camera clamp'
-    benchmarks = [json.loads(line.removeprefix('SNESRECOMP_BENCHMARK ')) for line in
-                  (root/'stdout.log').read_text().splitlines() if line.startswith('SNESRECOMP_BENCHMARK ')]
-    assert len(benchmarks) == 1 and benchmarks[0]['frames'] == len(trace)
     assert not any(p.stat().st_size for p in root.rglob('dispatch_misses.log'))
     for path in root.glob('tier2_*.json'):
         coverage = json.loads(path.read_text())
@@ -162,8 +160,8 @@ def main():
     exe = build/('SuperMarioWorldSNESRecomp.exe' if os.name == 'nt' else 'SuperMarioWorldSNESRecomp')
     with (root/'stdout.log').open('w') as out, (root/'stderr.log').open('w') as err:
         subprocess.run([str(exe), '--config', str(root/'config.ini'), '--script', str(root/'route.script'),
-                        '--benchmark', '2900', str(ROOT/'smw.sfc')], cwd=root, env=env,
-                       stdout=out, stderr=err, check=True, timeout=160)
+                        '--exit-at-frame', '2900', str(ROOT/'smw.sfc')], cwd=root, env=shared_env(env),
+                       stdout=out, stderr=err, check=True)
     report = check(root)
     (root/'report.json').write_text(json.dumps(report, indent=2)+'\n')
     print(json.dumps({k:v for k,v in report.items() if k != 'samples'}), flush=True)

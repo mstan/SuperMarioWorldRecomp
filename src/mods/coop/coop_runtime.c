@@ -18,7 +18,15 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef SMW_COOP_BUILD
+#define STOCK_ROOT "saves/ips-coop"
+#define COOP_ROOT STOCK_ROOT "/native-coop-v1"
+#define PENDING_ROOT STOCK_ROOT "/native-coop-menu"
+#else
+#define STOCK_ROOT "saves"
 #define COOP_ROOT "saves/native-coop-v1"
+#define PENDING_ROOT "saves/native-coop-menu"
+#endif
 #define SELECTION_FILE COOP_ROOT "/last-mode.txt"
 enum { PRODUCT_PLAYERS=2, RTS_PC=0x00c592, FILE_ENTER=0x009cb0 };
 static bool enabled, choosing, files_chosen, disconnected;
@@ -99,7 +107,7 @@ static bool choose_storage(unsigned count,bool remember) {
             return false;
         }
         trace_storage(count,"queued");
-        RtlSetSaveRoot(count>1?COOP_ROOT:"saves");
+        RtlSetSaveRoot(count>1?COOP_ROOT:STOCK_ROOT);
         RtlEnsureSaveDir();
         if(g_sram && g_sram_size>0)memset(g_sram,0,(size_t)g_sram_size);
         if(!SmwCoopReadQueuedStorage())RtlReadSram();
@@ -108,7 +116,7 @@ static bool choose_storage(unsigned count,bool remember) {
     coop_machine_destroy(&machine);machine=next;selected_count=count;
     trace_storage(count,"replaced");
     if(remember) {
-        MkDir("saves");MkDir(COOP_ROOT);
+        MkDir(STOCK_ROOT);MkDir(COOP_ROOT);
         FILE *f=fopen(SELECTION_FILE,"wb");
         if(f){fputc((int)('0'+count),f);fclose(f);}
     }
@@ -120,7 +128,7 @@ bool SmwCoopPrepareStorage(void) {
     FILE *f=fopen(SELECTION_FILE,"rb");int count=f?fgetc(f):0;if(f)fclose(f);
     if(count=='1' || count=='2')return choose_storage((unsigned)(count-'0'),false);
     /* Pending selection has no campaign data and never reads normal SRAM. */
-    RtlSetSaveRoot("saves/native-coop-menu");
+    RtlSetSaveRoot(PENDING_ROOT);
     return false;
 }
 void SmwCoopResetSession(void) {

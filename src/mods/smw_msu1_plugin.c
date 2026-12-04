@@ -1,6 +1,5 @@
 #include "mod_runtime.h"
 #include "common_rtl.h"
-#include "config.h"
 #include "snes/msu1.h"
 
 #include <stdint.h>
@@ -123,13 +122,11 @@ static int smw_msu1_apu_write(uint16_t reg, uint8_t value) {
 static void smw_msu1_reset(void) {
   g_smw_msu1_active = 0;
   g_smw_msu1_fading = 0;
-  g_config.msu1_enabled = false;
 }
 
 static void smw_msu1_activate(void) {
   g_smw_msu1_active = 1;
   g_smw_msu1_fading = 0;
-  g_config.msu1_enabled = true;
   (void)snes_mod_register_frame_callback(smw_msu1_tick);
   (void)snes_mod_register_apu_write_callback(smw_msu1_apu_write);
 }

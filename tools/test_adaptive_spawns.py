@@ -6,6 +6,7 @@ to leave the old, already-duplicated enemies behind, then approaches a fresh
 shell/Koopa pair. No guest RAM is patched and the supplied save is never changed.
 """
 import argparse
+from smw_test_catalog import shared_env
 import csv
 import hashlib
 import json
@@ -50,8 +51,8 @@ def run(build, root, state, window, route, frames, captures):
     exe=build/('SuperMarioWorldSNESRecomp.exe' if os.name=='nt' else 'SuperMarioWorldSNESRecomp')
     with (root/'stdout.log').open('w') as out,(root/'stderr.log').open('w') as err:
         subprocess.run([str(exe),'--config',str(root/'config.ini'),'--script',str(root/'route.script'),
-                        '--benchmark',str(frames),str(ROOT/'smw.sfc')],cwd=root,env=env,
-                       stdout=out,stderr=err,check=True,timeout=160)
+                        '--exit-at-frame',str(frames),str(ROOT/'smw.sfc')],cwd=root,env=shared_env(env),
+                       stdout=out,stderr=err,check=True)
     lines=(root/'stdout.log').read_text().splitlines()
     results=[json.loads(line.removeprefix('SNESRECOMP_BENCHMARK ')) for line in lines
              if line.startswith('SNESRECOMP_BENCHMARK ')]

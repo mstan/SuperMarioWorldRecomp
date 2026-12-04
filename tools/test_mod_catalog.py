@@ -51,7 +51,7 @@ def main():
         for launcher in ([], ['-DRECOMP_LAUNCHER=1']):
             subprocess.run([cc, '-std=c11', '-Wall', '-Wextra', '-Werror',
                             *flags, '-URECOMP_LAUNCHER', *launcher,
-                            '-x', 'c', '-fsyntax-only', str(ROOT / 'src/smw_mod_catalog.h')],
+                            '-x', 'c', '-fsyntax-only', str(ROOT / 'test/coop/mod_catalog_fixture.h')],
                            cwd=ROOT, env=env, check=True)
         objects = []
         for index, source in enumerate(sources):

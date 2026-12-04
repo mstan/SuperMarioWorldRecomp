@@ -4,9 +4,9 @@
 #include "types.h"
 #include "variables.h"
 #include "common_rtl.h"
-#include "src/mods/falcon/falcon_locomotion.h"
-#include "src/mods/falcon/smw_falcon_audio.h"
-#include "src/mods/falcon/smw_falcon_combat_apply.h"
+#include "mods/falcon/falcon_locomotion.h"
+#include "mods/falcon/smw_falcon_audio.h"
+#include "mods/falcon/smw_falcon_combat_apply.h"
 
 #include <stdint.h>
 #include <string.h>

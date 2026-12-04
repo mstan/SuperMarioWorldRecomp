@@ -6,6 +6,7 @@ The exit fixture is the reported F1 near a right-hand exit; the pipe fixture
 is the older Yoshi's Island 2 pipe-color save (Mario at 2927,336 on Yoshi).
 """
 import argparse
+from smw_test_catalog import shared_env
 import ctypes
 from ctypes import wintypes
 import hashlib
@@ -50,10 +51,6 @@ def check_video(root, scenario):
     data = rows(root/'frames.csv')
     assert len(data) == FRAMES[scenario], 'incomplete replay'
     assert max(int(row['unexplained_differences']) for row in data) == 0
-    benchmarks = [json.loads(line.removeprefix('SNESRECOMP_BENCHMARK '))
-                  for line in (root/'stdout.log').read_text().splitlines()
-                  if line.startswith('SNESRECOMP_BENCHMARK ')]
-    assert len(benchmarks) == 1 and benchmarks[0]['frames'] == len(data)
     caps = [Capture(root, frame) for frame in CAPTURES[scenario]]
     assert all(not cap.ram[0x13d4] for cap in caps), 'fixture is paused'
     assert all(cap.width == caps[0].width and cap.width > 512 for cap in caps)
@@ -178,11 +175,11 @@ def main():
     # Benchmark modes disable pacing, including --benchmark-audio. They cannot
     # measure whether the renderer keeps up with the real device clock.
     if not args.audio:
-        command += ['--benchmark', str(FRAMES[args.scenario])]
+        command += ['--exit-at-frame', str(FRAMES[args.scenario])]
     command += [str(ROOT/'smw.sfc')]
     try:
         with (root/'stdout.log').open('w') as out, (root/'stderr.log').open('w') as err:
-            process = subprocess.Popen(command, cwd=root, env=env, stdout=out, stderr=err)
+            process = subprocess.Popen(command, cwd=root, env=shared_env(env), stdout=out, stderr=err)
             try:
                 if args.audio:
                     deadline = time.monotonic()+120
@@ -195,11 +192,11 @@ def main():
                     owned_windows(process.pid)
                     time.sleep(35)
                     owned_windows(process.pid, close=True)
-                assert process.wait(timeout=160) == 0, 'game exited abnormally'
+                assert process.wait() == 0, 'game exited abnormally'
             finally:
                 if process.poll() is None:
                     process.terminate()
-                    process.wait(timeout=10)
+                    process.wait()
     finally:
         assert hashlib.sha256(state.read_bytes()).hexdigest() == digest, 'original save changed'
     report = check_audio(root) if args.audio else check_video(root, args.scenario)

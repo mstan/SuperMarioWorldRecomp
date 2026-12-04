@@ -19,6 +19,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def run(args):
+    if args.turbo_burst or args.audio_frames or args.audio_capture:
+        raise ValueError("The private turbo/audio trace flags are retired; use the shared audio capture entry instead.")
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=False)
     mods = out / 'mods/preloaded'
@@ -95,10 +97,6 @@ KeyboardPlayers=3
                SNESRECOMP_LLE_BOUNCE=str(int(args.bounce)),
                SNESRECOMP_NO_DIALOGS='1', SNESRECOMP_NO_LAUNCHER='1',
                SNES_NET_SUPPRESS_ERROR_DIALOG='1')
-    if args.turbo_burst:
-        env['SNESRECOMP_TURBO_BURST'] = args.turbo_burst
-    if args.audio_frames:
-        env['SMW_AUDIO_FRAME_TRACE'] = str(out / 'audio-frames.csv')
     if args.audit_queries:
         env['SMW_COOP_QUERY_AUDIT'] = '1'
     if args.storage_trace:
@@ -115,15 +113,13 @@ KeyboardPlayers=3
             raise ValueError('WRAM watch must be an inclusive 16-bit hex range')
         env['SNESRECOMP_WLOG_ADDR'] = f'{lo:x}:{hi:x}:{out / "wram-writes.log"}'
         env['SNESRECOMP_WLOG_STATE'] = '1'
-    if args.audio_capture:
-        env['SMW_AUDIO_OUTPUT_PCM'] = str(out / 'output.pcm')
     if args.minimal_trace:
         for key in ('SMW_COOP_TRACE', 'SMW_COOP_CONTACT_TRACE', 'SMW_COOP_ARBITRATION_TRACE', 'SMW_RENDER_DIAGNOSTICS',
                     'SMW_RENDER_CAPTURE_FRAME'):
             env.pop(key, None)
     command = [str(args.exe), '--config', str(config), str(args.rom),
                '--script', str(script),
-               '--benchmark-audio-paced' if args.audio_paced else '--benchmark',
+               '--exit-at-frame' if args.audio_paced else '--exit-at-frame',
                str(args.frames)]
     if args.framedump is not None:
         command += ['--framedump', str(out / 'frames')]

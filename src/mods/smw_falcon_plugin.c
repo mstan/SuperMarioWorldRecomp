@@ -12,9 +12,6 @@
 #define SMW_FALCON_PLUGIN "super-mario-world.smash64.captain-falcon"
 static int s_enabled;
 
-const char *snes_mod_external_rom_path(const char *package_id,
-                                       const char *feature_id,
-                                       const char *resource_id);
 
 static void smw_falcon_reset(void)
 {
@@ -27,8 +24,9 @@ static void smw_falcon_reset(void)
 
 static void smw_falcon_activate(void)
 {
-    const char *owner_rom = snes_mod_external_rom_path(
-        SMW_FALCON_PLUGIN, "captain-falcon", "smash64-us-v10");
+    char owner_rom[4096];
+    if (!snes_mod_runtime_resource_path_c(SMW_FALCON_PLUGIN, "captain-falcon",
+            "smash64-us-v10", owner_rom, sizeof(owner_rom))) owner_rom[0] = '\0';
     if (!smw_falcon_presentation_activate(owner_rom)) {
         if(SmwUiDialogsAllowed())SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Captain Falcon could not load",
             "Falcon's assets could not be prepared. Select your Super Smash Bros. "

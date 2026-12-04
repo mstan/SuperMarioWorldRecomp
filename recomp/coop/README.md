@@ -24,10 +24,7 @@ Patch provenance:
 - Output SHA-256: `054af32f70b9955a508e8603b5448f654eb9915c251612f7d1edbdfe6cf15ea1`
 - Output CRC32: `05D84AE1`
 
-At runtime, the co-op executable verifies a stock ROM, applies this IPS beside
-the executable as `<stock-name>.coop.sfc`, and loads that generated file. The
-developer regen pipeline applies this patch directly to the canonical stock ROM
-so its analysis input is byte-for-byte identical to the runtime-generated ROM.
+At runtime, the co-op executable verifies the original stock ROM and applies the guarded IPS to its in-memory cartridge. It never writes a patched ROM beside the executable. Generation reads the original image and uses the engine image-overlay declaration for the same guarded patch.
 
 Regenerate the IPS only from the exact local inputs:
 

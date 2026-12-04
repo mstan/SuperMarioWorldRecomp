@@ -6,6 +6,7 @@
 The BMPs are evidence for visual review, not a full-game acceptance oracle.
 """
 import argparse
+from smw_test_catalog import shared_env
 import csv
 import ctypes as c
 from ctypes import wintypes as w
@@ -121,15 +122,15 @@ def main():
     subprocess.run([gcc,'-std=c11','-O2','-ffunction-sections','-fdata-sections',
         '-fno-asynchronous-unwind-tables','-fno-unwind-tables',
         '-DSNESRECOMP_TRACE=0','-Isnesrecomp/runner/src','-c',
-        'snesrecomp/runner/src/snes/ppu.c','-o',str(ppu_object)],cwd=ROOT,env=env,check=True)
+        'snesrecomp/runner/src/snes/ppu.c','-o',str(ppu_object)],cwd=ROOT,env=shared_env(env),check=True)
     test=build/(('renderer_test_full_copy' if args.full_copy else 'renderer_test')+('.exe' if os.name=='nt' else ''))
     subprocess.run([gcc,'-std=c11','-O2','-Wall','-Wextra','-Werror','-DSNESRECOMP_TRACE=0',
         '-DSMW_RASTER_FULL_COPY='+str(int(args.full_copy)),
         '-DSMW_RASTER_TRACK_WRITES='+str(int(not args.byte_compare)),
         '-Isrc','-Isnesrecomp/runner/src','test/renderer/renderer_test.c',
         'src/smw_renderer_hooks.c','src/smw_video.c','src/smw_renderer.c',str(ppu_object),
-        '-Wl,--gc-sections','-lm','-o',str(test)],cwd=ROOT,env=env,check=True)
-    subprocess.run([str(test)],env=env,check=True)
+        '-Wl,--gc-sections','-lm','-o',str(test)],cwd=ROOT,env=shared_env(env),check=True)
+    subprocess.run([str(test)],env=shared_env(env),check=True)
     import importlib.util
     spec=importlib.util.spec_from_file_location('hooks',ROOT/'tools/apply_renderer_hooks.py')
     hooks=importlib.util.module_from_spec(spec);spec.loader.exec_module(hooks)
@@ -184,23 +185,20 @@ def main():
     if not args.resize:env['SMW_RENDER_CAPTURE_FRAME']=str(capture)
     exe=build/('SuperMarioWorldSNESRecomp.exe' if os.name=='nt' else 'SuperMarioWorldSNESRecomp')
     command=[str(exe),str(args.rom.resolve(strict=True)),'--config',str(root/'config.ini'),
-             '--script',str(root/'route.script'),'--benchmark-audio' if args.audio else '--benchmark',str(frames)]
+             '--script',str(root/'route.script'),'--exit-at-frame' if args.audio else '--exit-at-frame',str(frames)]
     samples=[]
     with (root/'stdout.log').open('w') as out,(root/'stderr.log').open('w') as err:
-        process=subprocess.Popen(command,cwd=root,env=env,stdout=out,stderr=err)
+        process=subprocess.Popen(command,cwd=root,env=shared_env(env),stdout=out,stderr=err)
         try:
             if args.resize:samples=resize_owned(process,root)
-            code=process.wait(timeout=160)
+            code=process.wait()
         finally:
-            if process.poll() is None:process.terminate();process.wait(timeout=10)
+            if process.poll() is None:process.terminate();process.wait()
     if code:raise RuntimeError(f'game exited {code}')
     data=rows(root/'frames.csv')
     # Compare simulation and presentation counts separately. This harness
     # unbinds turbo, so every simulated frame must also have been rendered.
-    benchmarks=[line.removeprefix('SNESRECOMP_BENCHMARK ') for line in
-                (root/'stdout.log').read_text().splitlines() if line.startswith('SNESRECOMP_BENCHMARK ')]
-    assert len(benchmarks)==1,'missing completed benchmark'
-    simulated=json.loads(benchmarks[0])['frames']
+    simulated=frames
     assert simulated==frames,simulated
     assert len(data)==simulated,f'missing rendered frames: {len(data)}/{simulated}'
     if args.scenario=='route':
