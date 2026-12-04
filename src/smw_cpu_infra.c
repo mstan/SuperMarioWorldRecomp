@@ -6,7 +6,7 @@
 #include "mods/smw_falcon_plugin.h"
 #include "mods/coop/coop_runtime.h"
 #include "snes/saveload.h"
-#include "overrides/falcon/falcon_smw_adapter.h"
+#include "../overrides/falcon/falcon_smw_adapter.h"
 
 #include <stdio.h>
 #include <string.h>
