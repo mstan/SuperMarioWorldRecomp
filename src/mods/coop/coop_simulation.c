@@ -2263,6 +2263,10 @@ void SmwCoopSimulationEnd(void) {
              * immediate team retry does not visit that overworld stage. */
             if(g_ram[0x13ce])g_ram[0x1ea2+g_ram[0x13bf]]|=0x40;
             g_ram[0x141a]=g_ram[0x141d]=g_ram[0x1b93]=0;
+            /* Direct retry bypasses the overworld's MusicBackup reset.
+             * Leaving death's $FF here makes the level loader preserve bit 7
+             * and skip publishing the level song to the SPC music port. */
+            g_ram[0xdda]=0;
             g_ram[0x100]=0x0f;
         } else {
             g_ram[0x1dfb]=10;g_ram[0x143b]=0x14;
