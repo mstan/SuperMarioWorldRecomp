@@ -611,9 +611,13 @@ static void initialize_room(CoopMachine *m) {
         m->session.checkpoint=(g_ram[0x1ea2+g_ram[0x13bf]]&0x40)?g_ram[0x13bf]+1u:0;
     }
     CoopGuestPlayer entry;coop_guest_capture(&entry,g_ram);
+    /* Mode 7 setup runs after the carried-mount loader. Iggy/Larry replace
+     * the entrance with (80,-48); the earlier prepared actor image still
+     * holds the previous room's position. Use the completed room entrance. */
+    bool prepared=m->entrance_prepared && !(g_ram[0xd9b]&0x80);
     for(size_t i=0;i<m->actor_count;++i) {
         CoopActor *a=&m->actors[i];CoopPlayer *p=coop_player(&m->session,a->player);
-        coop_guest_bind(m->entrance_prepared?&a->guest:&entry,g_ram);
+        coop_guest_bind(prepared?&a->guest:&entry,g_ram);
         /* Entry movement/pose belongs to the new room; equipment belongs to
          * the persistent actor. Everyone uses the original entrance point. */
         if(m->room_initialized || a->player!=m->session.primary) {
