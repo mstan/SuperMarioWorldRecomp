@@ -63,6 +63,13 @@ static bool world_layer(unsigned layer) {
                        (0x800081feu & (1u << frame_ram[0x1925])));
 }
 static unsigned read16(const uint8_t *r, unsigned a) { return r[a] | (r[a+1] << 8); }
+static bool castle_entrance(void) {
+  /* EnterCastleAni selects the large castle gate from DATA_00A625 bit 7.
+   * This is the short original entrance scene, not the playable castle. */
+  unsigned tileset=frame_ram[0x1931];
+  return frame_ram[0x71]==0x0a && tileset<16 && g_rom &&
+      (g_rom[0x2625+tileset]&0x80);
+}
 static int background_shift(void) {
   if (world_layer(1) || (frame_ram[0x5b] & 1)) return 0;
   /* $00:F79D: BG2 follows BG1 at zero, full or half speed. Project that
@@ -232,6 +239,7 @@ void SmwRendererBeginFrame(void) {
   native_x = g_smw_viewport.extra;
   if (level_scene && !(frame_ram[0x5b] & 1))
     native_x = SmwViewOffset(g_smw_viewport, read16(frame_ram, 0x1a), (frame_ram[0x5e]+1)*256);
+  if (level_scene && castle_entrance()) native_x=g_smw_viewport.width-256;
 }
 void SmwRendererBeginHardwareRaster(const Ppu *p) {
   hardware_raster.tracking=false;
@@ -381,6 +389,9 @@ static bool window(const Ppu *p, int layer, int x) {
 }
 static uint16_t background(const Ppu *p, const RasterLine *l, unsigned layer, int x, int y) {
   static const unsigned low[] = {8,7,1}, high[] = {12,11,3};
+  /* The entrance is a fixed scene. Keep its building at the right edge and
+   * continue the original left grass strip across the exposed foreground. */
+  if(layer==0 && x<0 && castle_entrance()) x&=15;
   /* Preserve the native groups: lives/bonus at left, reserve box centered,
    * TIME/coins/score at right. Sample their original tiles without stretching
    * glyphs or depending on the gameplay camera's position at a level edge. */
@@ -492,6 +503,20 @@ static void sprites(const Ppu *p, const RasterLine *l, int y) {
     if (owner->valid && owner->position==pos && owner->attr==attr) x=owner->x;
     else if (x+sprite_sizes[p->obsel>>5][(hi>>1)&1]<=0 || x>=256) continue;
     sprite_piece(p,l,y,slot,pos,attr,hi,x);
+  }
+  if((p->bgmode&7)==7 && (frame_ram[0xd9b]&0x80)) {
+    /* CODE_03C0C6 draws this decorative lava surface into OAM 108..127.
+     * Continue its animated 256px pattern outside the original projection;
+     * gameplay objects and the native image retain their original positions. */
+    for(unsigned slot=108;slot<128;++slot) {
+      unsigned pos=l->oam[slot*2],attr=l->oam[slot*2+1];
+      unsigned hi=(l->high[slot/4]>>((slot%4)*2))&3;
+      unsigned tile=attr&255;
+      if((pos>>8)!=0xc4 || tile<0x68 || tile>0x6e || (tile&1) || hi!=2)continue;
+      int x=pos&255;
+      for(int copy=-((native_x+255)/256);copy<=(g_smw_viewport.width-native_x+255)/256;++copy)
+        if(copy)sprite_piece(p,l,y,slot,pos,attr,hi,x+copy*256);
+    }
   }
   if(g_ppu->extraObjectCount)PpuComposeExtraObjects(g_ppu->extraObjects,g_ppu->extraObjectCount,
       y,-native_x,(size_t)g_smw_viewport.width,0,objects,object_colors,object_order);
