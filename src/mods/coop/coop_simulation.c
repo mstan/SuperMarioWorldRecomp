@@ -1972,6 +1972,9 @@ uint32_t SmwCoopSimulationHook(CpuState *cpu,uint32_t pc) {
                 redraw_secondary_actor(cpu,m);return 0x00e384; /* native RTL, before PHB */
             }
         } else {draw_mounts(cpu,m);draw_secondary_players(cpu,m);}
+        /* An overworld selection by Luigi must not recolor the primary
+         * roster member. Bind its identity just as the secondary draw does. */
+        g_ram[0xdb3]=(uint8_t)(coop_player(&m->session,primary_actor(m)->player)->character==1);
     }
     if((pc&0x7fffff)==0x00c569) {
         run_player_routines(cpu,m);
