@@ -524,7 +524,7 @@ void SmwRendererDraw(uint8_t *pixels,size_t pitch,const uint8_t *stock) {
     memcpy(&raster,l->regs,sizeof(l->regs));
     unsigned mode=raster.bgmode&7;
     if(width==256 || !level || capture_failed || captured!=224 ||
-       (mode!=1 && (mode!=7 || PPU_m7extBg(&raster)))) {
+       (mode!=1 && (mode!=7 || (raster.setini&0x40)))) {
       memset(dst,0,width*4);
       memcpy(dst+native_x,stock+y*256*4,256*4);
       continue;
