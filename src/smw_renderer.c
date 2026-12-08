@@ -508,7 +508,7 @@ static void sprites(const Ppu *p, const RasterLine *l, int y) {
     /* CODE_03C0C6 draws this decorative lava surface into OAM 108..127.
      * Continue its animated 256px pattern outside the original projection;
      * gameplay objects and the native image retain their original positions. */
-    for(unsigned slot=108;slot<128;++slot) {
+    for(int slot=127;slot>=108;--slot) {
       unsigned pos=l->oam[slot*2],attr=l->oam[slot*2+1];
       unsigned hi=(l->high[slot/4]>>((slot%4)*2))&3;
       unsigned tile=attr&255;
