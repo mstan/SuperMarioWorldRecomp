@@ -70,6 +70,11 @@ static bool castle_entrance(void) {
   return frame_ram[0x71]==0x0a && tileset<16 && g_rom &&
       (g_rom[0x2625+tileset]&0x80);
 }
+static bool short_ground_scene(void) {
+  unsigned level=frame_ram[0x13bf], tileset=frame_ram[0x1931];
+  return !(frame_ram[0x5b]&1) && frame_ram[0x5e]==1 &&
+      ((level==0 && tileset==7) || (level==0x28 && tileset==4));
+}
 static int background_shift(void) {
   if (world_layer(1) || (frame_ram[0x5b] & 1)) return 0;
   /* $00:F79D: BG2 follows BG1 at zero, full or half speed. Project that
@@ -435,6 +440,11 @@ static uint16_t background(const Ppu *p, const RasterLine *l, unsigned layer, in
     int dx = ((p->hScroll[layer]-camx+512)&1023)-512;
     int dy = ((p->vScroll[layer]-camy+512)&1023)-512;
     int wx = camx+x+dx, wy = camy+y+dy;
+    /* The intro and Yoshi's House end their ground at x=288, just beyond
+     * the original view. Continue its last grass/dirt column across the
+     * added view, without repeating the bushes or trees above it. */
+    if(layer==0 && wx>=288 && wy>=384 && short_ground_scene())
+      wx=272+(wx&15);
     if (!SmwRendererMapTile(frame_ram,layer,wx,wy,&tile)) return 0;
     if (layer == 1 && frame_ram[0x1931] == 3) tile |= 0x1000;
     px = wx; py = wy;
