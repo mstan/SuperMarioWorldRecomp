@@ -406,7 +406,7 @@ static uint16_t background(const Ppu *p, const RasterLine *l, unsigned layer, in
   /* Continue a complete grass/dirt column from inside the original view
    * before tile lookup, rather than depending on margin Map16 staging.
    * Sampling only below the ground line leaves bushes and trees in place. */
-  if(layer==0 && x>=256 && short_ground_scene() && x+p->hScroll[0]>=288 && y+p->vScroll[0]>=384)
+  if(layer==0 && x>=256 && short_ground_scene() && y+p->vScroll[0]>=384)
     x=240+((x+p->hScroll[0])&15)-p->hScroll[0];
   /* Preserve the native groups: lives/bonus at left, reserve box centered,
    * TIME/coins/score at right. Sample their original tiles without stretching
