@@ -391,7 +391,13 @@ static uint16_t background(const Ppu *p, const RasterLine *l, unsigned layer, in
   static const unsigned low[] = {8,7,1}, high[] = {12,11,3};
   /* The entrance is a fixed scene. Keep its building at the right edge and
    * continue the original left grass strip across the exposed foreground. */
-  if(layer==0 && x<0 && castle_entrance()) x&=15;
+  if(layer==0 && x<0 && castle_entrance()) {
+    /* Only the ground continues to the left. The original edge column also
+     * contains the bush tips above scanline 208; repeating those makes a
+     * conspicuous row of identical bushes across the added view. */
+    if(y<=208)return 0;
+    x&=15;
+  }
   /* Preserve the native groups: lives/bonus at left, reserve box centered,
    * TIME/coins/score at right. Sample their original tiles without stretching
    * glyphs or depending on the gameplay camera's position at a level edge. */
