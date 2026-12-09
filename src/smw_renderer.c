@@ -403,6 +403,11 @@ static uint16_t background(const Ppu *p, const RasterLine *l, unsigned layer, in
     if(y<=208)return 0;
     x&=15;
   }
+  /* These fixed scenes use large PPU tiles. Continue their last grass/dirt
+   * column before tile lookup so both PPU tile sizes use the same policy.
+   * Sampling only below the ground line leaves bushes and trees in place. */
+  if(layer==0 && short_ground_scene() && x+p->hScroll[0]>=288 && y+p->vScroll[0]>=384)
+    x=272+((x+p->hScroll[0])&15)-p->hScroll[0];
   /* Preserve the native groups: lives/bonus at left, reserve box centered,
    * TIME/coins/score at right. Sample their original tiles without stretching
    * glyphs or depending on the gameplay camera's position at a level edge. */
@@ -440,11 +445,6 @@ static uint16_t background(const Ppu *p, const RasterLine *l, unsigned layer, in
     int dx = ((p->hScroll[layer]-camx+512)&1023)-512;
     int dy = ((p->vScroll[layer]-camy+512)&1023)-512;
     int wx = camx+x+dx, wy = camy+y+dy;
-    /* The intro and Yoshi's House end their ground at x=288, just beyond
-     * the original view. Continue its last grass/dirt column across the
-     * added view, without repeating the bushes or trees above it. */
-    if(layer==0 && wx>=288 && wy>=384 && short_ground_scene())
-      wx=272+(wx&15);
     if (!SmwRendererMapTile(frame_ram,layer,wx,wy,&tile)) return 0;
     if (layer == 1 && frame_ram[0x1931] == 3) tile |= 0x1000;
     px = wx; py = wy;
