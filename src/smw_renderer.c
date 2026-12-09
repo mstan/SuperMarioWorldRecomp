@@ -406,7 +406,7 @@ static uint16_t background(const Ppu *p, const RasterLine *l, unsigned layer, in
   /* These fixed scenes use large PPU tiles. Continue their last grass/dirt
    * column before tile lookup so both PPU tile sizes use the same policy.
    * Sampling only below the ground line leaves bushes and trees in place. */
-  if(layer==0 && short_ground_scene() && x+p->hScroll[0]>=288 && y+p->vScroll[0]>=384)
+  if(layer==0 && x>=256 && short_ground_scene() && x+p->hScroll[0]>=288 && y+p->vScroll[0]>=384)
     x=272+((x+p->hScroll[0])&15)-p->hScroll[0];
   /* Preserve the native groups: lives/bonus at left, reserve box centered,
    * TIME/coins/score at right. Sample their original tiles without stretching
