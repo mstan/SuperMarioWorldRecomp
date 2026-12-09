@@ -3,6 +3,7 @@
  * Per-line immutable snapshots retain IRQ/HDMA changes without replaying logic. */
 #include "smw_renderer.h"
 #include "raster_snapshot.h"
+#include "snes/mode7_hd.h"
 #include "common_rtl.h"
 #include <stdio.h>
 #include <string.h>
@@ -62,6 +63,13 @@ static bool world_layer(unsigned layer) {
                        (0x800081feu & (1u << frame_ram[0x1925])));
 }
 static unsigned read16(const uint8_t *r, unsigned a) { return r[a] | (r[a+1] << 8); }
+static bool castle_entrance(void) {
+  /* EnterCastleAni selects the large castle gate from DATA_00A625 bit 7.
+   * This is the short original entrance scene, not the playable castle. */
+  unsigned tileset=frame_ram[0x1931];
+  return frame_ram[0x71]==0x0a && tileset<16 && g_rom &&
+      (g_rom[0x2625+tileset]&0x80);
+}
 static int background_shift(void) {
   if (world_layer(1) || (frame_ram[0x5b] & 1)) return 0;
   /* $00:F79D: BG2 follows BG1 at zero, full or half speed. Project that
@@ -231,6 +239,7 @@ void SmwRendererBeginFrame(void) {
   native_x = g_smw_viewport.extra;
   if (level_scene && !(frame_ram[0x5b] & 1))
     native_x = SmwViewOffset(g_smw_viewport, read16(frame_ram, 0x1a), (frame_ram[0x5e]+1)*256);
+  if (level_scene && castle_entrance()) native_x=g_smw_viewport.width-256;
 }
 void SmwRendererBeginHardwareRaster(const Ppu *p) {
   hardware_raster.tracking=false;
@@ -380,6 +389,15 @@ static bool window(const Ppu *p, int layer, int x) {
 }
 static uint16_t background(const Ppu *p, const RasterLine *l, unsigned layer, int x, int y) {
   static const unsigned low[] = {8,7,1}, high[] = {12,11,3};
+  /* The entrance is a fixed scene. Keep its building at the right edge and
+   * continue the original left grass strip across the exposed foreground. */
+  if(layer==0 && x<0 && castle_entrance()) {
+    /* Only the ground continues to the left. The original edge column also
+     * contains the bush tips above scanline 208; repeating those makes a
+     * conspicuous row of identical bushes across the added view. */
+    if(y<=208)return 0;
+    x&=15;
+  }
   /* Preserve the native groups: lives/bonus at left, reserve box centered,
    * TIME/coins/score at right. Sample their original tiles without stretching
    * glyphs or depending on the gameplay camera's position at a level edge. */
@@ -492,6 +510,20 @@ static void sprites(const Ppu *p, const RasterLine *l, int y) {
     else if (x+sprite_sizes[p->obsel>>5][(hi>>1)&1]<=0 || x>=256) continue;
     sprite_piece(p,l,y,slot,pos,attr,hi,x);
   }
+  if((p->bgmode&7)==7 && (frame_ram[0xd9b]&0x80)) {
+    /* CODE_03C0C6 draws this decorative lava surface into OAM 108..127.
+     * Continue its animated 256px pattern outside the original projection;
+     * gameplay objects and the native image retain their original positions. */
+    for(int slot=127;slot>=108;--slot) {
+      unsigned pos=l->oam[slot*2],attr=l->oam[slot*2+1];
+      unsigned hi=(l->high[slot/4]>>((slot%4)*2))&3;
+      unsigned tile=attr&255;
+      if((pos>>8)!=0xc4 || tile<0x68 || tile>0x6e || (tile&1) || hi!=2)continue;
+      int x=pos&255;
+      for(int copy=-((native_x+255)/256);copy<=(g_smw_viewport.width-native_x+255)/256;++copy)
+        if(copy)sprite_piece(p,l,y,slot,pos,attr,hi,x+copy*256);
+    }
+  }
   if(g_ppu->extraObjectCount)PpuComposeExtraObjects(g_ppu->extraObjects,g_ppu->extraObjectCount,
       y,-native_x,(size_t)g_smw_viewport.width,0,objects,object_colors,object_order);
 }
@@ -521,7 +553,9 @@ void SmwRendererDraw(uint8_t *pixels,size_t pitch,const uint8_t *stock) {
     uint32_t *dst=(uint32_t *)(pixels+y*pitch);
     const RasterLine *l=&lines[y];
     memcpy(&raster,l->regs,sizeof(l->regs));
-    if(width==256 || !level || capture_failed || captured!=224 || (raster.bgmode&7)!=1) {
+    unsigned mode=raster.bgmode&7;
+    if(width==256 || !level || capture_failed || captured!=224 ||
+       (mode!=1 && (mode!=7 || (raster.setini&0x40)))) {
       memset(dst,0,width*4);
       memcpy(dst+native_x,stock+y*256*4,256*4);
       continue;
@@ -530,6 +564,21 @@ void SmwRendererDraw(uint8_t *pixels,size_t pitch,const uint8_t *stock) {
     uint8_t brightness[32];
     for(int i=0;i<32;++i) brightness[i]=((i<<3)|(i>>2))*(raster.inidisp&15)/15;
     sprites(&raster,l,y);
+    if(mode==7) {
+      /* The boss arena retains its native projection. Compose the exposed
+       * margins from the same captured affine layer, objects and lava color
+       * window instead of leaving a black 86-pixel strip at the right edge. */
+      SnesMode7HdTransform transform=SnesMode7HdMakeTransform(raster.m7matrix,raster.m7sel,y+1);
+      for(int sx=0;sx<width;++sx) {
+        int x=sx-native_x;
+        if(x>=0 && x<256) continue;
+        unsigned pixel=SnesMode7HdSample(&transform,l->vram,x,0);
+        uint16_t bg[3]={pixel?(uint16_t)(0x5000|pixel):0,0,0};
+        dst[sx]=compose(&raster,l,brightness,bg,objects[sx],x);
+      }
+      memcpy(dst+native_x,stock+y*256*4,256*4);
+      continue;
+    }
     for(int sx=0;sx<width;++sx) {
       int x=sx-native_x;
       uint16_t bg[3];

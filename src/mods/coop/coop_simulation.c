@@ -611,9 +611,13 @@ static void initialize_room(CoopMachine *m) {
         m->session.checkpoint=(g_ram[0x1ea2+g_ram[0x13bf]]&0x40)?g_ram[0x13bf]+1u:0;
     }
     CoopGuestPlayer entry;coop_guest_capture(&entry,g_ram);
+    /* Mode 7 setup runs after the carried-mount loader. Iggy/Larry replace
+     * the entrance with (80,-48); the earlier prepared actor image still
+     * holds the previous room's position. Use the completed room entrance. */
+    bool prepared=m->entrance_prepared && !(g_ram[0xd9b]&0x80);
     for(size_t i=0;i<m->actor_count;++i) {
         CoopActor *a=&m->actors[i];CoopPlayer *p=coop_player(&m->session,a->player);
-        coop_guest_bind(m->entrance_prepared?&a->guest:&entry,g_ram);
+        coop_guest_bind(prepared?&a->guest:&entry,g_ram);
         /* Entry movement/pose belongs to the new room; equipment belongs to
          * the persistent actor. Everyone uses the original entrance point. */
         if(m->room_initialized || a->player!=m->session.primary) {
@@ -1968,6 +1972,9 @@ uint32_t SmwCoopSimulationHook(CpuState *cpu,uint32_t pc) {
                 redraw_secondary_actor(cpu,m);return 0x00e384; /* native RTL, before PHB */
             }
         } else {draw_mounts(cpu,m);draw_secondary_players(cpu,m);}
+        /* An overworld selection by Luigi must not recolor the primary
+         * roster member. Bind its identity just as the secondary draw does. */
+        g_ram[0xdb3]=(uint8_t)(coop_player(&m->session,primary_actor(m)->player)->character==1);
     }
     if((pc&0x7fffff)==0x00c569) {
         run_player_routines(cpu,m);
@@ -2263,6 +2270,10 @@ void SmwCoopSimulationEnd(void) {
              * immediate team retry does not visit that overworld stage. */
             if(g_ram[0x13ce])g_ram[0x1ea2+g_ram[0x13bf]]|=0x40;
             g_ram[0x141a]=g_ram[0x141d]=g_ram[0x1b93]=0;
+            /* Direct retry bypasses the overworld's MusicBackup reset.
+             * Leaving death's $FF here makes the level loader preserve bit 7
+             * and skip publishing the level song to the SPC music port. */
+            g_ram[0xdda]=0;
             g_ram[0x100]=0x0f;
         } else {
             g_ram[0x1dfb]=10;g_ram[0x143b]=0x14;

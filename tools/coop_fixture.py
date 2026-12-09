@@ -20,7 +20,7 @@ class Fixture:
         assert struct.unpack_from('<Q', d, 8)[0] == len(d)-52
         self.check_crc(0, len(d))
         magic, self.guest_version = struct.unpack_from('<II', d, 48)
-        assert magic == 0x52544c53 and self.guest_version in (9, 10, 11, 12)
+        assert magic == 0x52544c53 and self.guest_version in (9, 10, 11, 12, 16)
         assert d[-8:-4] == b'CNRE'
         self.end = len(d)-12
         self.machine = self.end-self.word(self.end)
@@ -43,7 +43,12 @@ class Fixture:
             assert d[host:host+4] == b'HST1' and self.word(host+4) <= 3
         # RTLS v9: ramAdr(4), legacy joypad(7), JoypadState(58).
         # v10 appends RDNMI; v12 appends the short-line field parity byte.
-        self.ram = extra-69-(self.guest_version >= 10)-(self.guest_version >= 12)-0x20000
+        tail = 69+(self.guest_version >= 10)+(self.guest_version >= 12)
+        if self.guest_version == 16:
+            # snes_saveload appends the ALU (14), IRQ/joypad clocks (16),
+            # HDMA setup (8), and PpuRollbackResidue (956) after WRAM.
+            tail += 14+16+8+956
+        self.ram = extra-tail-0x20000
         assert game_mode is None or d[self.ram+0x100] == game_mode
         fields = [(int(a, 16), int(n)) for a, n in re.findall(
             r'COOP_FIELD\(\w+,\s*(0x[0-9a-f]+),\s*(\d+)\)',
