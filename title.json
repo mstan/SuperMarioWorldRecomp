@@ -11,6 +11,7 @@
   "content_helpers": [
     {
       "name": "smw-falcon-cache",
+      "compression": true,
       "entry": "tools/owner_ssb64/build_final_cache.py",
       "exclude": [
         "tkinter",

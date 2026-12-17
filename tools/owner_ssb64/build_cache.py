@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
 """Build a Falcon-only, ROM-hash-keyed cache from an owner SSB64 US ROM.
 
-No external decompilation checkout or Python package is required.  This file
-contains only format code and an allowlisted extraction recipe; it neither
-embeds nor writes a ROM image.  The resulting *raw reloc* cache is an
-intermediate for the later model/animation/audio baker, not an install asset.
+The packaged worker includes the engine's compression decoder. For direct
+source use, add its staged Python directory to PYTHONPATH. The raw reloc
+cache is an intermediate for the model, animation and audio baker.
 """
 
 from __future__ import annotations
@@ -19,6 +18,8 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+
+from recomp_compression import VPK0, decode
 
 
 CANONICAL_SHA1 = "e2929e10fccc0aa84e5776227e798abc07cedabf"
@@ -55,82 +56,6 @@ RECIPE_FILES = (
     (1658, "falcon_dive", 6144), (1659, "falcon_dive_catch", 736),
     (1660, "falcon_dive_end_1", 3696), (1661, "falcon_dive_end_2", 6352),
 )
-
-
-class BitStream:
-    def __init__(self, data: bytes):
-        self.data, self.pos, self.bits, self.available = data, 0, 0, 0
-
-    def read(self, count: int) -> int:
-        while self.available < count:
-            if self.pos >= len(self.data):
-                raise ValueError("VPK0 bitstream ended unexpectedly")
-            self.bits = (self.bits << 8) | self.data[self.pos]
-            self.pos += 1
-            self.available += 8
-        self.available -= count
-        return (self.bits >> self.available) & ((1 << count) - 1)
-
-
-class HuffNode:
-    def __init__(self, value: int | None = None, left=None, right=None):
-        self.value, self.left, self.right = value, left, right
-
-
-def _tree(stream: BitStream) -> HuffNode:
-    stack: list[HuffNode] = []
-    while True:
-        branch = stream.read(1)
-        if branch and len(stack) < 2:
-            return stack[0]
-        if branch:
-            stack[-2:] = [HuffNode(left=stack[-2], right=stack[-1])]
-        else:
-            stack.append(HuffNode(value=stream.read(8)))
-
-
-def _decode_tree(stream: BitStream, node: HuffNode) -> int:
-    while node.left is not None:
-        node = node.right if stream.read(1) else node.left
-    assert node.value is not None
-    return node.value
-
-
-def vpk0_decode(source: bytes) -> bytes:
-    """Decode the VPK0 stream used by SSB64 reloc files."""
-    if len(source) < 9 or source[:4] != b"vpk0":
-        raise ValueError("expected a VPK0 stream")
-    output_size = struct.unpack_from(">I", source, 4)[0]
-    stream = BitStream(source[4:])
-    stream.read(32)
-    sample_method = stream.read(8)
-    offsets, lengths = _tree(stream), _tree(stream)
-    output = bytearray()
-    while len(output) < output_size:
-        if stream.read(1) == 0:
-            output.append(stream.read(8))
-            continue
-        offset_bits = _decode_tree(stream, offsets)
-        value = stream.read(offset_bits) if offset_bits else 0
-        if sample_method:
-            sub_offset = 0
-            if value <= 2:
-                sub_offset = value + 1
-                extra_bits = _decode_tree(stream, offsets)
-                value = stream.read(extra_bits) if extra_bits else 0
-            source_index = len(output) - value * 4 - sub_offset + 8
-        else:
-            source_index = len(output) - value
-        length_bits = _decode_tree(stream, lengths)
-        length = stream.read(length_bits) if length_bits else 0
-        for _ in range(length):
-            if source_index < 0 or source_index >= len(output):
-                raise ValueError("VPK0 invalid back-reference")
-            output.append(output[source_index])
-            source_index += 1
-            if len(output) == output_size:
-                break
-    return bytes(output)
 
 
 def normalize_rom(source: bytes) -> bytes:
@@ -174,7 +99,11 @@ def extract_reloc(rom: bytes, file_id: int) -> bytes:
     if begin < RELOC_DATA_START or end > len(rom):
         raise ValueError(f"reloc {file_id} points outside the ROM")
     payload = rom[begin:end]
-    output = vpk0_decode(payload) if entry["compressed"] else payload[:int(entry["decompressed_bytes"])]
+    expected = int(entry["decompressed_bytes"])
+    if entry["compressed"]:
+        output, _ = decode(VPK0, payload, expected, expected=expected, clip_last_match=True)
+    else:
+        output = payload[:expected]
     if len(output) != entry["decompressed_bytes"]:
         raise ValueError(f"reloc {file_id} decoded to {len(output)}, expected {entry['decompressed_bytes']}")
     return output

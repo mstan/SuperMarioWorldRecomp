@@ -8,8 +8,7 @@ strict recipe here. The pipeline accepts only the normalized US v1.0 SHA-1
 `e2929e10fccc0aa84e5776227e798abc07cedabf`; it is not a generic SSB64
 extractor.
 
-`build_cache.py` is the deliberately small, dependency-free first half of the
-Captain Falcon owner-ROM pipeline.  It accepts only the verified US 1.0 ROM,
+`build_cache.py` prepares the Captain Falcon relocation files. It accepts only the verified US 1.0 ROM,
 normalizes z64/v64/n64 byte order in memory, and writes the *Falcon-only*
 reloc files required by the current mod to a recipe- and ROM-hash-keyed user
 cache.
@@ -24,15 +23,21 @@ heads. The next decode stage currently uses fixed validated offsets for its
 selected resources, but retaining the table metadata prevents the cache from
 pretending those relocation details do not exist.
 
-Example:
+The engine builds the decoder when packaging the helper. For direct Python
+use, initialize submodules recursively, install stable Rust and Cargo, and
+stage the binding once in a separate build directory.
 
 ```powershell
+$build = Read-Host "Absolute path to the build directory"
+py -3 snesrecomp/external/shared-cores/recomp-compression-core/tools/build_decoder.py `
+  --target-dir "$build/cargo" --python-dir "$build/compression"
+$env:PYTHONPATH = "$build/compression"
 py -3 tools/owner_ssb64/build_cache.py `
   --rom 'D:\Roms\Super Smash Bros. (U) (V1.0).z64'
 ```
 
-The tool implements the public VPK0/reloc format directly so neither a
-BattleShip nor a SmashBrosDecomp checkout is an end-user dependency. The
+The tool reads the relocation table and delegates VPK0 to the shared decoder.
+The packaged helper includes the decoder and its MIT notice. The
 recipe is intentionally limited to the currently used model (332), two effect
 files (333/350), and named motion files.
 
