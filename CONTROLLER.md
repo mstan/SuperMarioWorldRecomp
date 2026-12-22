@@ -101,7 +101,8 @@ mid-session usually does the right thing.
 
 ## System shortcuts (keyboard only, for now)
 
-State save/load (F1–F10 / Shift+F1–F10), fullscreen toggle, pause,
+State load/save (F1–F4 / Shift+F1–F4), the save-state panel (F7),
+rewind (F8), fullscreen toggle, pause,
 turbo, window resize, and volume are bound to the keyboard via
 `smw.ini [KeyMap]`. The controller currently only drives the 12 SNES
 gameplay buttons; if you'd like controller bindings for these system

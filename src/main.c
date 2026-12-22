@@ -171,7 +171,7 @@ int main(int argc,char **argv) {
 
 #endif
     .display_aspect_supported=1,.shader_supported=1,
-    .state_menu_hotkeys=1,.editable_state_menu_controller=1,
+    .editable_state_menu_controller=1,
     .rewind_settings=1,.in_game_launcher=1,
     .create_spc_player=create_spc,.replay_session=&kSmwReplaySession,
     .on_rom_loaded=rom_loaded,.on_machine_ready=ready,.on_reset=reset,.on_shutdown=stop,
