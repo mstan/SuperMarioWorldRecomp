@@ -114,8 +114,8 @@ def main():
     ap.add_argument('--state',type=Path,help='local save for the yoshi (F1) or pipes (F2) scenario')
     ap.add_argument('--rom',type=Path,default=ROOT/'smw.sfc')
     args=ap.parse_args();build=args.build.resolve();build.mkdir(parents=True,exist_ok=True)
-    env=environment();gcc=shutil.which('gcc',path=env['PATH'])
-    if not gcc:ap.error('gcc required for the standalone checks')
+    env=environment();gcc,gxx=(shutil.which(name,path=env['PATH']) for name in ('gcc','g++'))
+    if not gcc or not gxx:ap.error('gcc and g++ required for the standalone checks')
     # The co-op renderer calls the shared extra-object compositor. Link that
     # real implementation and discard unused PPU entry points/dependencies.
     ppu_object=build/'ppu_compositor.o'
@@ -123,13 +123,18 @@ def main():
         '-fno-asynchronous-unwind-tables','-fno-unwind-tables',
         '-DSNESRECOMP_TRACE=0','-Isnesrecomp/runner/src','-c',
         'snesrecomp/runner/src/snes/ppu.c','-o',str(ppu_object)],cwd=ROOT,env=shared_env(env),check=True)
+    layout_object=build/'display_layout.o'
+    subprocess.run([gxx,'-std=c++17','-O2','-Isnesrecomp/runner/src',
+        '-Isnesrecomp/external/shared-cores/recomp-presentation-core/include','-c',
+        'snesrecomp/runner/src/desktop/display_layout.cpp','-o',str(layout_object)],
+        cwd=ROOT,env=shared_env(env),check=True)
     test=build/(('renderer_test_full_copy' if args.full_copy else 'renderer_test')+('.exe' if os.name=='nt' else ''))
     subprocess.run([gcc,'-std=c11','-O2','-Wall','-Wextra','-Werror','-DSNESRECOMP_TRACE=0',
         '-DSMW_RASTER_FULL_COPY='+str(int(args.full_copy)),
         '-DSMW_RASTER_TRACK_WRITES='+str(int(not args.byte_compare)),
         '-Isrc','-Isnesrecomp/runner/src','test/renderer/renderer_test.c',
         'src/smw_renderer_hooks.c','src/smw_video.c','src/smw_renderer.c',str(ppu_object),
-        '-Wl,--gc-sections','-lm','-o',str(test)],cwd=ROOT,env=shared_env(env),check=True)
+        str(layout_object),'-Wl,--gc-sections','-lm','-o',str(test)],cwd=ROOT,env=shared_env(env),check=True)
     subprocess.run([str(test)],env=shared_env(env),check=True)
     import importlib.util
     spec=importlib.util.spec_from_file_location('hooks',ROOT/'tools/apply_renderer_hooks.py')
