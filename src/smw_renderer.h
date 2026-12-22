@@ -30,6 +30,9 @@ typedef struct SmwRasterStats {
 } SmwRasterStats;
 SmwRasterStats SmwRendererGetRasterStats(void);
 void SmwRendererDraw(uint8_t *pixels, size_t pitch, const uint8_t *stock);
+/* Call once per captured picture; SetPhase then places a draw between the last two. */
+void SmwRendererCompleteFrame(void);
+void SmwRendererSetPhase(double alpha);
 int SmwRendererNativeOffset(void);
 bool SmwRendererIsLevelScene(void);
 bool SmwRendererMapTile(const uint8_t *ram, unsigned layer, int x, int y, uint16_t *tile);
