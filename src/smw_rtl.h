@@ -11,5 +11,7 @@ void RunOneFrameOfGame(void);
 /* Host reset/NMI gates needed by independent diagnostic checkpoints. */
 uint32_t SmwFrameDriverDiagnosticState(void);
 void SmwRestoreFrameDriverDiagnosticState(uint32_t state);
+/* Run I_RESET again on the next frame, after a console or session reset. */
+void SmwOnHardwareReset(void);
 
 #endif  // SMW_SMW_RTL_H_
