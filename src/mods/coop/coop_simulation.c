@@ -2135,7 +2135,7 @@ static void recover_and_frame(CoopMachine *m) {
     int height=vertical?(int)g_ram[0x5d]*256:432;
     if(!coop_camera_frame(s,g_smw_viewport.width,224,width,height,!g_ram[0x1411]))
         Die("Native co-op camera framing failed");
-    s->camera.x=(int)read16(0x1a)-SmwViewOffset(g_smw_viewport,(int)read16(0x1a),(g_ram[0x5e]+1)*256);
+    s->camera.x=(int)read16(0x1a)-SmwLevelViewOffset(g_smw_viewport,(int)read16(0x1a),g_ram[0x5b],g_ram[0x5e]);
     /* Iggy/Larry's native camera is $FF90 (-112). Treating that word as
      * 65424 declares both visible actors offscreen and bubbles the primary. */
     s->camera.y=(int16_t)read16(0x1c);

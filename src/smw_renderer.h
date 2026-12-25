@@ -18,6 +18,10 @@ extern SmwViewport g_smw_viewport;
 SmwViewport SmwCalculateViewport(const SmwVideoSettings *settings, int w, int h,
                                  SnesDisplayAspect display_aspect);
 int SmwViewOffset(SmwViewport view, int camera, int level_width);
+/* Pixels the game's own camera can ever show in a horizontal level. */
+int SmwLevelWidth(unsigned last_screen);
+/* Where the native picture sits in the view: $5B and $5E of the current level. */
+int SmwLevelViewOffset(SmwViewport view, int camera, unsigned screen_mode, unsigned last_screen);
 void SmwDestination(SmwViewport view, int w, int h, int *x, int *y, int *dw, int *dh);
 void SmwRendererBeginFrame(void);
 void SmwRendererCaptureLine(const Ppu *ppu, int line);

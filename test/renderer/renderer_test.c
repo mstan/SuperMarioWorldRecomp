@@ -508,7 +508,7 @@ static void hud(void) {
 }
 static void parallax(void) {
   memset(g_ram,0,sizeof(g_ram));memset(&test_ppu,0,sizeof(test_ppu));
-  g_ram[0x100]=20;g_ram[0x5e]=31;
+  g_ram[0x100]=20;g_ram[0x5e]=32;
   g_smw_video=(SmwVideoSettings){true,true,0};
   test_ppu.inidisp=15;test_ppu.bgmode=1;test_ppu.screenEnabled[0]=2;
   test_ppu.bgXsc[1]=0x20;
@@ -745,4 +745,60 @@ static void raster_storage(void) {
            (y==2 || y==3?0x00ff00u:0xff0000u));
   SmwRendererResetScene();
 }
-int main(void) { geometry();spawn();shooter_continuation();spawn_lifecycle();ghost_house_capacity();objects();sprite_parts();parked_tiles();completed_draws();transitions();map16();pipe_variants();hud();parallax();camera_timing();between_frames();raster_storage();puts("geometry, shooter continuation, spawn lifecycle/save state and ghost-house capacity, signed OAM/sprite parts, parked tiles, independent sprite draws, transitions, Map16/pipe variants, anchored HUD, parallax, presentation camera timing, in-between pictures and immutable VRAM raster storage: passed");return 0; }
+/* The game's camera stops at (last screen-1)*256, so the view must stop with
+ * the level's last column on its right edge. */
+static void level_edges(void) {
+  const SmwViewport v={342,43,16.0/9};
+  for(unsigned last=1;last<=32;++last) {
+    int width=SmwLevelWidth(last), camera=(last-1)*256;
+    int origin=camera-SmwViewOffset(v,camera,width);
+    assert(width==camera+256);
+    assert(origin==(last==1?0:width-v.width));
+  }
+  /* Reznor and the rotating boss rooms: last screen 0, camera up to $80. */
+  for(int camera=0;camera<=256;++camera) {
+    /* Vertical levels: two screens wide, whatever $5E says; no column left of 0. */
+    int origin=camera-SmwLevelViewOffset(v,camera,1,1);
+    assert(origin>=0 && origin+v.width<=512);
+    assert(SmwLevelViewOffset(v,camera,0,20)==SmwViewOffset(v,camera,20*256));
+    const SmwViewport wide={682,213,32.0/9};
+    assert(camera-SmwLevelViewOffset(wide,camera,1,1)==-85);
+  }
+  assert(SmwLevelWidth(0)==0x80+256 && SmwViewOffset(v,0,SmwLevelWidth(0))==0 &&
+         SmwViewOffset(v,0x80,SmwLevelWidth(0))==342-256);
+}
+/* Level fades: blocks start at the native left edge and at the first visible
+ * line, also in the added view and with a parallax projection. */
+static void mosaic(void) {
+  memset(g_ram,0,sizeof(g_ram));memset(&test_ppu,0,sizeof(test_ppu));
+  memset(native,0,sizeof(native));SmwRendererResetScene();
+  g_ram[0x100]=20;g_ram[0x5e]=31;word(0x1a,101);
+  g_smw_video=(SmwVideoSettings){true,true,0};
+  g_smw_viewport=(SmwViewport){342,43,16.0/9};
+  test_ppu.inidisp=15;test_ppu.bgmode=1;test_ppu.screenEnabled[0]=2;
+  test_ppu.bgTileAdr=2<<4;test_ppu.mosaic=0x32;
+  for(int i=0;i<128;++i)test_ppu.oam[i*2]=0xf000;
+  /* Rows 1 and 5 and every two columns are distinct colours. */
+  for(unsigned row=0;row<8;++row) for(unsigned column=0;column<8;++column) {
+    unsigned colour=(row==1?1:row==5?2:3)+3*(column/2);
+    for(unsigned plane=0;plane<4;++plane) if(colour&(1u<<plane))
+      test_ppu.vram[0x2000+row+(plane&2)*4]|=(0x80u>>column)<<((plane&1)*8);
+  }
+  for(unsigned i=1;i<16;++i)test_ppu.cgram[i]=i;
+  SmwRendererLatchFrame();SmwRendererBeginFrame();
+  for(int y=1;y<=224;++y)SmwRendererCaptureLine(&test_ppu,y);
+  SmwRendererDraw(surface,342*4,native);
+  const uint32_t *pixel=(const uint32_t *)surface;
+  const int offset=SmwRendererNativeOffset();
+  assert(offset==43);
+  for(int y=0;y<224;++y) for(int x=0;x<342;++x) {
+    int left=x-(((x-offset)%4)+4)%4;
+    if(left<0)continue;
+    assert(pixel[y*342+x]==pixel[(y-y%4)*342+left]);
+  }
+  /* Blocks sample their first line: rows 1 and 5 of the tile, by turns. */
+  assert(pixel[offset]!=pixel[4*342+offset] && pixel[offset]==pixel[8*342+offset]);
+  assert(pixel[3*342+offset]==pixel[offset] && pixel[4*342+offset]==pixel[7*342+offset]);
+  test_ppu.mosaic=0;SmwRendererResetScene();
+}
+int main(void) { geometry();level_edges();mosaic();spawn();shooter_continuation();spawn_lifecycle();ghost_house_capacity();objects();sprite_parts();parked_tiles();completed_draws();transitions();map16();pipe_variants();hud();parallax();camera_timing();between_frames();raster_storage();puts("geometry, level edges, mosaic grid, shooter continuation, spawn lifecycle/save state and ghost-house capacity, signed OAM/sprite parts, parked tiles, independent sprite draws, transitions, Map16/pipe variants, anchored HUD, parallax, presentation camera timing, in-between pictures and immutable VRAM raster storage: passed");return 0; }

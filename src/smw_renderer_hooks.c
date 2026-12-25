@@ -85,8 +85,7 @@ int SmwRendererShooterTail(CpuState *c) {
   return 1;
 }
 static int left_margin(CpuState *c) {
-  return r8(c,0x5b)&1 ? g_smw_viewport.extra :
-      SmwViewOffset(g_smw_viewport,r16(c,0x1a),(r8(c,0x5e)+1)*256);
+  return SmwLevelViewOffset(g_smw_viewport,r16(c,0x1a),r8(c,0x5b),r8(c,0x5e));
 }
 
 /* Preset $11's ROM table ($07:F000) reserves $30-$7F for slots 6/7 and
