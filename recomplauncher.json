@@ -43,6 +43,10 @@
         "Graphics/WindowScale": "3",
         "Graphics/NoSpriteLimits": "1",
         "KeyMap/KeyMapVersion": "2"
+      },
+      "new": {
+        "KeyMap/WindowBigger": "Ctrl+Up",
+        "KeyMap/WindowSmaller": "Ctrl+Down"
       }
     }
   ],
