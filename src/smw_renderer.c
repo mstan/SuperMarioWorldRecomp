@@ -851,13 +851,22 @@ void SmwRendererDiagnostics(const uint8_t *stock, const uint8_t *image, size_t p
   fwrite(header,1,54,f);
   for(int y=223;y>=0;--y) fwrite(image+(size_t)y*pitch,4,g_smw_viewport.width,f);
   fclose(f);
-  if(requested) {
+  if(requested && captured==224 && !capture_failed) {
     if(strchr(requested,',')) snprintf(path,sizeof(path),"%s/frame-%06u.swr",directory,frame);
     else snprintf(path,sizeof(path),"%s/frame.swr",directory);
     f=fopen(path,"wb");
     if(f) {
       fwrite(frame_ram,1,sizeof(frame_ram),f);
-      fwrite(lines,1,sizeof(lines),f);
+      /* One self-contained record per scanline, as tools/renderer_visibility.py
+       * reads it: the shared VRAM image is written out, never its pointer. */
+      for(int y=0;y<224;++y) {
+        const RasterLine *l=&lines[y];
+        fwrite(l->regs,1,sizeof(l->regs),f);
+        fwrite(l->palette,1,sizeof(l->palette),f);
+        fwrite(l->oam,1,sizeof(l->oam),f);
+        fwrite(l->vram,2,0x8000,f);
+        fwrite(l->high,1,sizeof(l->high),f);
+      }
       fwrite(latched,1,sizeof(latched),f);
       fwrite(stock,1,256*224*4,f);
       fclose(f);

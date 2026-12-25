@@ -9,6 +9,18 @@ LINE_SIZE = 66656
 OWNER_OFFSET = 0x20000 + 224 * LINE_SIZE
 
 
+def view_origin(ram, camera, width):
+    """First level column in view: SmwLevelViewOffset, stated independently.
+
+    $00:F749 stops the game's camera at ($5E-1)*256, or $80 when that is
+    negative. A vertical level ($5B bit 0) is two screens wide.
+    """
+    level = 512 if ram[0x5b] & 1 else ram[0x5e] * 256 or 0x80 + 256
+    if ram[0x5b] & 1 and width > level:
+        return -((width - level) // 2)
+    return max(0, min(camera - (width - 256) // 2, max(0, level - width)))
+
+
 class Capture:
     def __init__(self, root, frame):
         path = root / f'frame-{frame:06d}.swr'
@@ -20,10 +32,7 @@ class Capture:
         assert height == 224 and struct.unpack_from('<H', self.bmp, 28)[0] == 32
         self.pixels = struct.unpack_from('<I', self.bmp, 10)[0]
         self.camera = self.word(0x1a)
-        level_width = (self.ram[0x5e] + 1) * 256
-        origin = max(0, min(self.camera - (self.width - 256) // 2,
-                            max(0, level_width - self.width)))
-        self.offset = self.camera - origin
+        self.offset = self.camera - view_origin(self.ram, self.camera, self.width)
 
     def word(self, address):
         return struct.unpack_from('<H', self.ram, address)[0]

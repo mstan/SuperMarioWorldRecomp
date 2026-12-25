@@ -13,7 +13,7 @@ import struct
 import subprocess
 import tempfile
 
-from renderer_visibility import Capture, LINE_SIZE, OWNER_OFFSET
+from renderer_visibility import Capture, LINE_SIZE, OWNER_OFFSET, view_origin
 from test_adaptive_renderer import ROOT, ROUTE, environment, rows
 
 FRAMES = tuple(sorted(set((2700, 2720, 2740, 2760, 2780, 2800, 2820, 2840, 2860, 2880)) |
@@ -66,7 +66,7 @@ def check_terrain(root):
         # Derive the desired visible camera from the actual uploaded PPU scroll,
         # independently of the renderer's captured offset or live RAM camera.
         camera = cap.camera+((scroll-cap.camera+512) % 1024)-512
-        origin = max(0, min(camera-(cap.width-256)//2, max(0,(cap.ram[0x5e]+1)*256-cap.width)))
+        origin = view_origin(cap.ram, camera, cap.width)
         span_cache = {}
         for wx, wy, expected in samples:
             sx, sy = wx-origin, wy-cap.word(0x1c)-1
