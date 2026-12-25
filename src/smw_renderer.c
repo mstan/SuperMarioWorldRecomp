@@ -131,6 +131,20 @@ void SmwRendererRecordSpriteTile(unsigned piece, int x, int y) {
     if (actor_draw.active) actor_draw.inferred[piece]=sprite_owners[piece];
   }
 }
+/* Place a completed piece at the signed coordinates of the draw that made it.
+ * CODE_01A3DF hides a generic tile above or below the picture by moving it to
+ * X=$180 as an 8x8 tile, not to Y=$F0. That X is no offset from the draw, and
+ * the 8-bit Y has wrapped onto the picture. Leave such a piece without an
+ * owner: its own OAM coordinates then hide it, as on the original. SMW's
+ * tiles are 8x8 and 16x16. */
+static bool inferred_x(const SpriteOwner *owner,unsigned pos,int *x) {
+  int dx=(int8_t)((pos&255)-(owner->x&255));
+  int dy=(int8_t)((pos>>8)-(owner->y&255));
+  int y=owner->y+dy;
+  if (abs(dx)>64 || abs(dy)>64 || y<=-16 || y>=224) return false;
+  *x=owner->x+dx;
+  return true;
+}
 static void append_draw(SpriteDraw draw) {
   if (pending_draws.count==pending_draws.capacity) {
     size_t capacity=pending_draws.capacity?pending_draws.capacity*2:128;
@@ -166,10 +180,7 @@ void SmwRendererEndActor(void) {
       const SpriteOwner *owner=&actor_draw.inferred[slot-64];
       if (!owner->valid || (!owner->exact &&
           !memcmp(actor_draw.before+slot*4,g_ram+0x200+slot*4,4))) continue;
-      int dx=(int8_t)((pos&255)-(owner->x&255));
-      int dy=(int8_t)((pos>>8)-(owner->y&255));
-      if (abs(dx)>64 || abs(dy)>64) continue;
-      x=owner->x+dx;
+      if (!inferred_x(owner,pos,&x)) continue;
     }
     pending[slot]=(OamOwner){x,(uint16_t)pos,(uint16_t)attr,true};
     append_draw((SpriteDraw){pending[slot],slot,g_ram[0x420+slot]&3,
@@ -223,10 +234,9 @@ void SmwRendererLatchFrame(void) {
     if (pending[slot].valid) continue;
     unsigned pos=read16(g_ram,0x300+index), attr=read16(g_ram,0x302+index);
     if ((pos>>8)==240) continue;
-    int dx=(int8_t)((pos&255)-(owner->x&255));
-    int dy=(int8_t)((pos>>8)-(owner->y&255));
-    if (abs(dx)>64 || abs(dy)>64) continue;
-    pending[slot]=(OamOwner){owner->x+dx,(uint16_t)pos,(uint16_t)attr,true};
+    int x;
+    if (!inferred_x(owner,pos,&x)) continue;
+    pending[slot]=(OamOwner){x,(uint16_t)pos,(uint16_t)attr,true};
   }
   /* Fade routines reuse the last uploaded OAM without drawing it again. Keep
    * its full coordinates only while that exact image still belongs to this
@@ -707,8 +717,11 @@ void SmwRendererDraw(uint8_t *pixels,size_t pitch,const uint8_t *stock) {
   native_x=current_x;
 }
 
-/* A far object's wrapped native OAM can alias into the stock image. Only
- * differences inside the exact captured, re-positioned piece are expected. */
+/* A far object's wrapped native OAM can alias into the stock image, and a
+ * piece whose OAM entry was reused is missing from it. Those footprints are
+ * expected to differ. A piece still in OAM that lands wholly inside the native
+ * view at other coordinates than its own is a defect, never an explanation. */
+static bool outside_native(int x,int size) { return x<0 || x>256-size; }
 static bool alias_footprint(int x,int y) {
   static const int sizes[8][2]={{8,16},{8,32},{8,64},{16,32},{16,64},{32,64},{16,32},{16,32}};
   const RasterLine *l=&lines[y];
@@ -722,7 +735,8 @@ static bool alias_footprint(int x,int y) {
     if (matches && old==o->x) continue;
     int size=sizes[l->regs[offsetof(Ppu,obsel)]>>5][(d->high>>1)&1];
     if (((y-(o->position>>8))&255)>=(unsigned)size) continue;
-    if ((x>=o->x && x<o->x+size) || (matches && x>=old && x<old+size)) return true;
+    if (matches && x>=old && x<old+size) return true;
+    if ((!matches || outside_native(o->x,size)) && x>=o->x && x<o->x+size) return true;
   }
   for(unsigned slot=0;slot<128;++slot) {
     const OamOwner *o=&latched[slot];
@@ -734,7 +748,8 @@ static bool alias_footprint(int x,int y) {
     if(old==o->x)continue;
     int size=sizes[l->regs[offsetof(Ppu,obsel)]>>5][(hi>>1)&1];
     if(((y-(pos>>8))&255)>=(unsigned)size)continue;
-    if((x>=old && x<old+size) || (x>=o->x && x<o->x+size))return true;
+    if(x>=old && x<old+size)return true;
+    if(outside_native(o->x,size) && x>=o->x && x<o->x+size)return true;
   }
   return false;
 }
