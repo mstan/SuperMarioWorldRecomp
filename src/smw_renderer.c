@@ -4,7 +4,9 @@
 #include "smw_renderer.h"
 #include "raster_snapshot.h"
 #include "snes/mode7_hd.h"
+#include "snes/ppu_brightness.h"
 #include "common_rtl.h"
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -36,6 +38,7 @@ static SpriteOwner sprite_owners[64];
 typedef struct SpriteDraw {
   OamOwner image;
   unsigned slot, high, kind, actor, order;
+  int behind[2];
 } SpriteDraw;
 typedef struct DrawList { SpriteDraw *items; size_t count, capacity; } DrawList;
 static DrawList pending_draws, latched_draws;
@@ -56,6 +59,18 @@ static uint16_t objects[SMW_RENDER_MAX_WIDTH];
 static uint16_t object_colors[SMW_RENDER_MAX_WIDTH];
 static uint64_t object_order[SMW_RENDER_MAX_WIDTH];
 static uint32_t native_control[256*224];
+/* Native speeds are signed 4.4 fixed point: 8 pixels per frame at most. */
+enum { MAX_MOTION = 8 };
+typedef struct Scene {
+  bool valid;
+  int camera[2], native_x;
+  uint16_t scroll[224][2][3], oam[256];
+  uint8_t high[32];
+  DrawList draws;
+} Scene;
+static Scene scenes[2], *newer = &scenes[0], *older = &scenes[1];
+static double phase = 1;
+static int slot_behind[128][2], camera_behind;
 int SmwRendererNativeOffset(void) { return g_smw_video.enabled ? native_x : 0; }
 bool SmwRendererIsLevelScene(void) { return level_scene; }
 static bool world_layer(unsigned layer) {
@@ -85,7 +100,7 @@ static int background_shift(void) {
   unsigned setting = frame_ram[0x1413];
   if (!setting) return native_x;
   if (setting == 1) return 0;
-  int camera = read16(frame_ram,0x1a), origin = camera-native_x;
+  int camera = read16(frame_ram,0x1a)-camera_behind, origin = camera-native_x;
   return native_x + origin/2 - camera/2;
 }
 static unsigned rom16(unsigned bank, unsigned a) {
@@ -158,7 +173,7 @@ void SmwRendererEndActor(void) {
     }
     pending[slot]=(OamOwner){x,(uint16_t)pos,(uint16_t)attr,true};
     append_draw((SpriteDraw){pending[slot],slot,g_ram[0x420+slot]&3,
-                            actor_draw.kind,actor_draw.index,0});
+                            actor_draw.kind,actor_draw.index,0,{0}});
   }
   actor_draw.active=false;
 }
@@ -169,6 +184,7 @@ static int compare_draw(const void *a,const void *b) {
 }
 void SmwRendererResetScene(void) {
   level_scene=false;
+  newer->valid=older->valid=false;
   hardware_raster.tracking=false;
   memset(pending,0,sizeof(pending));
   memset(latched,0,sizeof(latched));
@@ -289,6 +305,71 @@ SmwRasterStats SmwRendererGetRasterStats(void) {
   return (SmwRasterStats){vram_snapshots.copied_bytes,
       vram_snapshots.allocated * vram_snapshots.image_bytes, sizeof(lines),
       vram_snapshots.compared_bytes, vram_snapshots.count};
+}
+
+void SmwRendererSetPhase(double alpha) { phase=alpha; }
+void SmwRendererCompleteFrame(void) {
+  Scene *scene=older;older=newer;newer=scene;
+  scene->valid=g_smw_video.enabled && !capture_failed && captured==224;
+  if (!scene->valid) return;
+  for (int axis=0;axis<2;++axis) scene->camera[axis]=(int16_t)read16(frame_ram,0x1a+axis*2);
+  scene->native_x=native_x;
+  for (int y=0;y<224;++y) {
+    memcpy(&raster,lines[y].regs,sizeof(lines[y].regs));
+    memcpy(scene->scroll[y][0],raster.hScroll,sizeof(scene->scroll[y][0]));
+    memcpy(scene->scroll[y][1],raster.vScroll,sizeof(scene->scroll[y][1]));
+  }
+  memcpy(scene->oam,lines[0].oam,sizeof(scene->oam));
+  memcpy(scene->high,lines[0].high,sizeof(scene->high));
+  if (scene->draws.capacity<latched_draws.count) {
+    SpriteDraw *items=realloc(scene->draws.items,latched_draws.count*sizeof(*items));
+    if (!items) abort();
+    scene->draws.items=items;scene->draws.capacity=latched_draws.count;
+  }
+  scene->draws.count=latched_draws.count;
+  if (latched_draws.count)
+    memcpy(scene->draws.items,latched_draws.items,latched_draws.count*sizeof(SpriteDraw));
+}
+static int wrapped(int delta,int size) { return ((delta+size/2)&(size-1))-size/2; }
+static int behind(int delta) { return (int)lround((1-phase)*delta); }
+static int scroll_behind(int y,int axis,int layer) {
+  int delta=wrapped(newer->scroll[y][axis][layer]-older->scroll[y][axis][layer],1024);
+  return abs(delta)>MAX_MOTION?0:behind(delta);
+}
+static bool sprite_moved(int dx,int dy,const int pan[2]) {
+  return abs(dx+pan[0])<=MAX_MOTION && abs(dy+pan[1])<=MAX_MOTION;
+}
+static int oam_x(const Scene *scene,unsigned slot) {
+  return (scene->oam[slot*2]&255)-(((scene->high[slot/4]>>((slot%4)*2))&1)<<8);
+}
+static bool prepare_between(void) {
+  if (phase>=1 || !newer->valid || !older->valid || g_ppu->extraObjectCount) return false;
+  const int pan[2]={newer->camera[0]-older->camera[0],newer->camera[1]-older->camera[1]};
+  if (abs(pan[0])>MAX_MOTION || abs(pan[1])>MAX_MOTION) return false;
+  camera_behind=behind(pan[0]);
+  /* A piece without an earlier position of its own moves with the level. */
+  for (unsigned slot=0;slot<128;++slot) {
+    unsigned now=newer->oam[slot*2]>>8, before=older->oam[slot*2]>>8;
+    int dx=wrapped(oam_x(newer,slot)-oam_x(older,slot),512), dy=wrapped((int)now-(int)before,256);
+    bool same=before!=240 && sprite_moved(dx,dy,pan);
+    slot_behind[slot][0]=behind(same?dx:-pan[0]);
+    slot_behind[slot][1]=behind(same?dy:-pan[1]);
+  }
+  for (size_t i=0;i<latched_draws.count;++i) {
+    SpriteDraw *draw=&latched_draws.items[i];
+    int best=2*MAX_MOTION+1, dx=-pan[0], dy=-pan[1];
+    for (size_t j=0;j<older->draws.count;++j) {
+      const SpriteDraw *old=&older->draws.items[j];
+      if (old->slot!=draw->slot || old->kind!=draw->kind || old->actor!=draw->actor) continue;
+      int x=draw->image.x-old->image.x;
+      int y=wrapped((draw->image.position>>8)-(old->image.position>>8),256);
+      int distance=abs(x+pan[0])+abs(y+pan[1]);
+      if (!sprite_moved(x,y,pan) || distance>=best) continue;
+      best=distance;dx=x;dy=y;
+    }
+    draw->behind[0]=behind(dx);draw->behind[1]=behind(dy);
+  }
+  return true;
 }
 
 bool SmwRendererMapTile(const uint8_t *ram, unsigned layer, int x, int y, uint16_t *tile) {
@@ -460,16 +541,20 @@ static uint16_t background(const Ppu *p, const RasterLine *l, unsigned layer, in
   if (layer == 2 && (tile&0x2000) && (p->bgmode&8)) priority = 15;
   return (priority<<12)|(layer<<8)|(((tile>>10)&7)*(1u<<bpp))|pixel;
 }
+/* OAMADD selects the frontmost sprite while priority rotation is on. */
+static unsigned first_object(const Ppu *p) { return PPU_objPriority(p)?p->oamaddl>>1:0; }
 static const int sprite_sizes[8][2]={{8,16},{8,32},{8,64},{16,32},{16,64},{32,64},{16,32},{16,32}};
 static void sprite_piece(const Ppu *p,const RasterLine *l,int y,unsigned slot,
-                         unsigned pos,unsigned attr,unsigned hi,int x) {
+                         unsigned pos,unsigned attr,unsigned hi,int x,int rise) {
   const PpuOverlayCapture *capture = &obj_capture[y];
   bool remove = (capture->flags & kPpuOverlayFlag_RemoveFromGame) &&
       y >= capture->y0 && y < capture->y1 &&
       slot >= capture->oamFirst && slot < capture->oamFirst + capture->oamCount;
   int size=sprite_sizes[p->obsel>>5][(hi>>1)&1];
-  int row=(y-(pos>>8))&255;
+  int top=pos>>8, row=(y+rise-top)&255;
   if (row>=size) return;
+  /* A piece parked below the picture must not wrap onto its first lines. */
+  if (y+rise<0 && top+size<=256) return;
   /* $00:9Dxx DrawReserveItem owns OAM 56 (or 0 in the boss variant).
    * Verify its native position and current tile before moving it. */
   static const uint8_t item_tiles[4]={0x24,0x26,0x48,0x0e};
@@ -493,23 +578,28 @@ static void sprite_piece(const Ppu *p,const RasterLine *l,int y,unsigned slot,
     unsigned pixel=tile_pixel(l->vram,base+tile*16,cx&7,row&7,4);
     if(pixel) {
       objects[dest]=(priority<<12)|(layer<<8)|palette|pixel;
-      if(g_ppu->extraObjectCount)object_order[dest]=(uint64_t)slot<<32;
+      if(g_ppu->extraObjectCount)object_order[dest]=(uint64_t)((slot-first_object(p))&127)<<32;
     }
   }
 }
-static void sprites(const Ppu *p, const RasterLine *l, int y) {
+static void sprites(const Ppu *p, const RasterLine *l, int y, bool between) {
+  static const int still[2];
   memset(objects,0,g_smw_viewport.width*sizeof(*objects));
   if(g_ppu->extraObjectCount) {
     memset(object_colors,0,g_smw_viewport.width*sizeof(*object_colors));
     memset(object_order,0xff,g_smw_viewport.width*sizeof(*object_order));
   }
-  for (int slot=127;slot>=0;--slot) {
+  const unsigned first=first_object(p);
+  for (int rank=127;rank>=0;--rank) {
+    unsigned slot=(first+rank)&127;
     unsigned pos=l->oam[slot*2],attr=l->oam[slot*2+1];
     unsigned hi=(l->high[slot/4]>>((slot%4)*2))&3;
     bool captured_native=false;
     for (size_t i=draw_start[slot];i<draw_start[slot+1];++i) {
       const SpriteDraw *draw=&latched_draws.items[i];
-      sprite_piece(p,l,y,slot,draw->image.position,draw->image.attr,draw->high,draw->image.x);
+      const int *lag=between?draw->behind:still;
+      sprite_piece(p,l,y,slot,draw->image.position,draw->image.attr,draw->high,
+                   draw->image.x-lag[0],lag[1]);
       if (draw->image.position==pos && draw->image.attr==attr && draw->high==hi)
         captured_native=true;
     }
@@ -518,7 +608,8 @@ static void sprites(const Ppu *p, const RasterLine *l, int y) {
     const OamOwner *owner=&latched[slot];
     if (owner->valid && owner->position==pos && owner->attr==attr) x=owner->x;
     else if (x+sprite_sizes[p->obsel>>5][(hi>>1)&1]<=0 || x>=256) continue;
-    sprite_piece(p,l,y,slot,pos,attr,hi,x);
+    const int *lag=between?slot_behind[slot]:still;
+    sprite_piece(p,l,y,slot,pos,attr,hi,x-lag[0],lag[1]);
   }
   if((p->bgmode&7)==7 && (frame_ram[0xd9b]&0x80)) {
     /* CODE_03C0C6 draws this decorative lava surface into OAM 108..127.
@@ -531,11 +622,11 @@ static void sprites(const Ppu *p, const RasterLine *l, int y) {
       if((pos>>8)!=0xc4 || tile<0x68 || tile>0x6e || (tile&1) || hi!=2)continue;
       int x=pos&255;
       for(int copy=-((native_x+255)/256);copy<=(g_smw_viewport.width-native_x+255)/256;++copy)
-        if(copy)sprite_piece(p,l,y,slot,pos,attr,hi,x+copy*256);
+        if(copy)sprite_piece(p,l,y,slot,pos,attr,hi,x+copy*256,0);
     }
   }
   if(g_ppu->extraObjectCount)PpuComposeExtraObjects(g_ppu->extraObjects,g_ppu->extraObjectCount,
-      y,-native_x,(size_t)g_smw_viewport.width,0,objects,object_colors,object_order);
+      y,-native_x,(size_t)g_smw_viewport.width,first,objects,object_colors,object_order);
 }
 static uint32_t compose(const Ppu *p, const RasterLine *l, const uint8_t *brightness,
                         const uint16_t *bg, uint16_t object, int x) {
@@ -557,6 +648,11 @@ void SmwRendererDraw(uint8_t *pixels,size_t pitch,const uint8_t *stock) {
   bool level=level_scene;
   const char *directory=getenv("SMW_RENDER_DIAGNOSTICS");
   bool control=directory && *directory;
+  bool between=prepare_between();
+  const int current_x=native_x;
+  if(between) native_x-=behind(newer->native_x-older->native_x);
+  else camera_behind=0;
+  bool composed=width==256?between:level;
   int shift=background_shift();
   if(control) memcpy(native_control,stock,sizeof(native_control));
   for(int y=0;y<224;++y) {
@@ -564,7 +660,11 @@ void SmwRendererDraw(uint8_t *pixels,size_t pitch,const uint8_t *stock) {
     const RasterLine *l=&lines[y];
     memcpy(&raster,l->regs,sizeof(l->regs));
     unsigned mode=raster.bgmode&7;
-    if(width==256 || !level || capture_failed || captured!=224 ||
+    if(between) for(int layer=0;layer<3;++layer) {
+      raster.hScroll[layer]-=scroll_behind(y,0,layer);
+      raster.vScroll[layer]-=scroll_behind(y,1,layer);
+    }
+    if(!composed || capture_failed || captured!=224 ||
        (mode!=1 && (mode!=7 || (raster.setini&0x40)))) {
       memset(dst,0,width*4);
       memcpy(dst+native_x,stock+y*256*4,256*4);
@@ -572,8 +672,8 @@ void SmwRendererDraw(uint8_t *pixels,size_t pitch,const uint8_t *stock) {
     }
     if(raster.inidisp&128) { memset(dst,0,width*4); continue; }
     uint8_t brightness[32];
-    for(int i=0;i<32;++i) brightness[i]=((i<<3)|(i>>2))*(raster.inidisp&15)/15;
-    sprites(&raster,l,y);
+    for(int i=0;i<32;++i) brightness[i]=ppu_brightness_level(i,raster.inidisp&15);
+    sprites(&raster,l,y,between);
     if(mode==7) {
       /* The boss arena retains its native projection. Compose the exposed
        * margins from the same captured affine layer, objects and lava color
@@ -604,6 +704,7 @@ void SmwRendererDraw(uint8_t *pixels,size_t pitch,const uint8_t *stock) {
       }
     }
   }
+  native_x=current_x;
 }
 
 /* A far object's wrapped native OAM can alias into the stock image. Only

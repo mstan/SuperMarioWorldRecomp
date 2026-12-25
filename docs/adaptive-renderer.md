@@ -314,6 +314,10 @@ to the coverage; most testing remains in World 1-2.
 
 Developer environment overrides are `SMW_RENDER_ASPECT=Fit` or `N:D`,
 `SMW_ENEMY_SPAWN=adaptive|original`, and `SMW_RENDER_DIAGNOSTICS=<directory>`.
+Displays faster than the game show in-between positions at the display rate.
+`SMW_HIGH_REFRESH=0` shows each game frame once; 90, 120, 144, 165, 240 or 360
+fixes the rate. Character replacements and diagnostics always show each game
+frame once.
 `SMW_RENDER_CAPTURE_FRAME` captures a frame plus a local raster dump, or accepts
 comma-separated frame numbers for a sequence of numbered dumps;
 `SMW_RENDER_CAPTURE_EVERY` controls periodic BMPs. Captures and ROM-derived
