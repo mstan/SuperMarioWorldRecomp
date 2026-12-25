@@ -1,3 +1,4 @@
+#include "snes_osd.h"
 #include "common_cpu_infra.h"
 #include "smw_rtl.h"
 #include "smw_renderer.h"
@@ -130,6 +131,9 @@ static void SmwOnStateLoaded(uint32 version) {
 static bool SmwFrameBegin(uint32_t *inputs) {
   if(!SnesReplaySessionBegin(inputs)) return false;
   if(SmwCoopHostFrame(*inputs)) return true;
+  /* Say why the picture stopped; renew the message while the wait lasts. */
+  static uint32_t held;
+  if(held++%60==0) snes_osd_push("Co-op: connect both players' controllers",1500);
   /* A held frame is still a recorder observation, as in the original host. */
   SnesReplaySessionEnd();
   return false;

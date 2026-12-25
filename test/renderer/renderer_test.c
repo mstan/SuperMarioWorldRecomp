@@ -4,6 +4,7 @@
 #include <string.h>
 #include "cpu_state.h"
 #include "snes/interp_bridge.h"
+#include "snes/ppu_brightness.h"
 #include "snes/saveload.h"
 #include "smw_renderer.h"
 #include "common_rtl.h"
@@ -262,6 +263,16 @@ static void objects(void) {
   SmwRendererDraw(surface,568*4,native);
   assert(pixel[100*568+76]==0xff0000);
   assert(pixel[116*568+86]==0x00ff00);
+  /* Two sprites on one spot: rotation puts the one OAMADD selects in front. */
+  SmwRendererResetScene();memset(test_ppu.highOam,0,sizeof(test_ppu.highOam));
+  test_ppu.oam[128]=test_ppu.oam[130]=0x6410;test_ppu.oamaddl=130;
+  for(int rotation=0;rotation<2;++rotation) {
+    test_ppu.oamaddh=rotation?0x80:0;
+    SmwRendererLatchFrame();SmwRendererBeginFrame();
+    for(int y=1;y<=224;++y)SmwRendererCaptureLine(&test_ppu,y);
+    SmwRendererDraw(surface,568*4,native);
+    assert(pixel[100*568+SmwRendererNativeOffset()+16]==(rotation?0x00ff00u:0xff0000u));
+  }
 }
 static void sprite_parts(void) {
   memset(g_ram,0,sizeof(g_ram));memset(&test_ppu,0,sizeof(test_ppu));
@@ -378,8 +389,9 @@ static void transitions(void) {
       for(int y=1;y<=224;++y)SmwRendererCaptureLine(&test_ppu,y);
       SmwRendererDraw(surface,558*4,native);
       const uint32_t *pixel=(const uint32_t *)surface;
-      assert(pixel[100*558+550]==(unsigned)(255*brightness/15)<<16);
-      assert(pixel[100*558+400]==(unsigned)(255*brightness/15)<<8);
+      unsigned level=ppu_brightness_level(31,brightness);
+      assert(pixel[100*558+550]==level<<16);
+      assert(pixel[100*558+400]==level<<8);
     }
   }
   /* A newly loaded level fades in wide. An overworld/title fade sharing a
@@ -535,6 +547,51 @@ static void camera_timing(void) {
       }
     }
 }
+static void capture_scene(int camera,int top,int sprite_x,int sprite_y) {
+  word(0x1a,camera);test_ppu.hScroll[0]=camera&1023;
+  word(0x1c,top);test_ppu.vScroll[0]=top;
+  test_ppu.oam[128]=(uint16_t)((sprite_y&255)*256|(sprite_x&255));
+  word(0x300,test_ppu.oam[128]);word(0x302,test_ppu.oam[129]);
+  SmwRendererLatchFrame();SmwRendererBeginFrame();
+  for(int y=1;y<=224;++y)SmwRendererCaptureLine(&test_ppu,y);
+  SmwRendererCompleteFrame();
+}
+static void check_scene(double alpha,int camera,int sprite_x,int sprite_y) {
+  SmwRendererSetPhase(alpha);SmwRendererDraw(surface,256*4,native);
+  const uint32_t *pixel=(const uint32_t *)surface;
+  for(int y=0;y<224;++y)for(int x=0;x<256;++x) {
+    unsigned red=1+((x+camera)&255)%15;
+    bool sprite=x>=sprite_x && x<sprite_x+8 && y>=sprite_y && y<sprite_y+16;
+    assert(pixel[y*256+x]==(sprite?0x0000ffu:((red<<3)|(red>>2))<<16));
+  }
+}
+static void check_stock(double alpha) {
+  SmwRendererSetPhase(alpha);SmwRendererDraw(surface,256*4,native);
+  assert(!memcmp(surface,native,sizeof(native)));
+}
+static void between_frames(void) {
+  /* Reuse camera_timing's colored terrain strip and blue sprite in the 4:3 view. */
+  g_smw_viewport=(SmwViewport){256,0,4.0/3};
+  for(int i=0;i<256*224;++i)((uint32_t *)native)[i]=0x123456;
+  test_ppu.highOam[16]=2;
+  for(int y=0;y<8;++y)test_ppu.vram[80*16+y]=0xff;
+  SmwRendererResetScene();
+  capture_scene(100,0,40,100);check_stock(.5); /* no earlier scene yet */
+  capture_scene(104,0,36,100);                 /* a sprite standing still in the level */
+  check_scene(0,100,40,100);check_scene(.25,101,39,100);check_scene(.5,102,38,100);check_stock(1);
+  capture_scene(108,0,36,100);                 /* a sprite keeping pace with the camera */
+  check_scene(.5,106,36,100);
+  capture_scene(108,0,136,100);                /* the slot now holds a different sprite */
+  check_scene(.5,108,136,100);
+  capture_scene(108,8,136,92);check_scene(.5,108,136,96);
+  capture_scene(108,16,136,-6);capture_scene(108,20,136,-10); /* leaving over the top */
+  check_scene(0,108,136,-6);check_scene(.5,108,136,-8);
+  capture_scene(108,24,136,240);capture_scene(108,32,136,240); /* parked by the game */
+  check_scene(0,108,136,240);check_scene(.5,108,136,240);
+  capture_scene(400,32,136,100);check_stock(.5); /* camera jump */
+  SmwRendererResetScene();check_stock(.5);
+  test_ppu.highOam[16]=0;SmwRendererSetPhase(1);memset(native,0,sizeof(native));
+}
 static void pipe_variants(void) {
   memset(g_ram,0,sizeof(g_ram));memset(rom,0,sizeof(rom));g_ram[0x5e]=31;
   rom[0x3da9]=rom[0x3de9]=0xc0; /* both layers -> fixture screen table */
@@ -640,4 +697,4 @@ static void raster_storage(void) {
            (y==2 || y==3?0x00ff00u:0xff0000u));
   SmwRendererResetScene();
 }
-int main(void) { geometry();spawn();shooter_continuation();spawn_lifecycle();ghost_house_capacity();objects();sprite_parts();completed_draws();transitions();map16();pipe_variants();hud();parallax();camera_timing();raster_storage();puts("geometry, shooter continuation, spawn lifecycle/save state and ghost-house capacity, signed OAM/sprite parts, independent sprite draws, transitions, Map16/pipe variants, anchored HUD, parallax, presentation camera timing and immutable VRAM raster storage: passed");return 0; }
+int main(void) { geometry();spawn();shooter_continuation();spawn_lifecycle();ghost_house_capacity();objects();sprite_parts();completed_draws();transitions();map16();pipe_variants();hud();parallax();camera_timing();between_frames();raster_storage();puts("geometry, shooter continuation, spawn lifecycle/save state and ghost-house capacity, signed OAM/sprite parts, independent sprite draws, transitions, Map16/pipe variants, anchored HUD, parallax, presentation camera timing, in-between pictures and immutable VRAM raster storage: passed");return 0; }

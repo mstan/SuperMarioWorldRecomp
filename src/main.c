@@ -1,6 +1,7 @@
 /* Mario World identity and composition; the engine owns the desktop host. */
 #include "desktop/host_main.h"
 #include "desktop/config.h"
+#include "desktop/host_clock.h"
 #include "host_paths.h"
 #include "recomp_launcher.h"
 #include "snesrecomp_rom_identity.h"
@@ -18,6 +19,7 @@
 #include "foreign_controller.h"
 #include "post_mortem.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #ifdef SMW_COOP_BUILD
 #include "coop_patch.h"
@@ -115,10 +117,21 @@ static void begin_raster(unsigned frame) {
   (void)frame; smw_falcon_presentation_prepare_ppu(g_ppu);
 }
 static void end_raster(const uint8_t *pixels,unsigned frame) {
-  (void)pixels; (void)frame; SnesReplaySessionRendered();
+  (void)pixels; (void)frame; SmwRendererCompleteFrame(); SnesReplaySessionRendered();
+}
+/* The host passes 0 to ask only whether pictures are drawn between game frames. */
+static double presentation(double display_refresh) {
+  static double refresh;
+  if(display_refresh>0) refresh=display_refresh;
+  const char *rate=getenv("SMW_HIGH_REFRESH"), *diagnostics=getenv("SMW_RENDER_DIAGNOSTICS");
+  /* Diagnostics compare every picture with the game's own. */
+  if(!g_smw_video.enabled || snes_foreign_active() || (rate && !strcmp(rate,"0")) ||
+     (diagnostics && *diagnostics)) return 0;
+  double hz=snes_host_presentation_hz(rate?(unsigned)atoi(rate):0,refresh);
+  return hz>SNES_HOST_NTSC_HZ?hz:0;
 }
 static int draw(uint8_t *dst,size_t pitch,const uint8_t *stock,int w,int h,double alpha) {
-  (void)alpha;
+  SmwRendererSetPhase(alpha);
   if(g_smw_video.enabled) SmwRendererDraw(dst,pitch,stock);
   else for(int y=0;y<h;++y) memcpy(dst+y*pitch,stock+y*256*4,256*4);
   smw_falcon_presentation_present(dst,pitch,w,h);
@@ -176,7 +189,7 @@ int main(int argc,char **argv) {
     .create_spc_player=create_spc,.replay_session=&kSmwReplaySession,
     .on_rom_loaded=rom_loaded,.on_machine_ready=ready,.on_reset=reset,.on_shutdown=stop,
     .prepare_frame=prepare,.begin_sim_frame=begin_raster,.end_sim_frame=end_raster,
-    .draw_frame=draw,.window_base_width=base_width,.compute_viewport=viewport,
+    .draw_frame=draw,.presentation_hz=presentation,.window_base_width=base_width,.compute_viewport=viewport,
     .after_run_frame=after,
 #if defined(SNES_HAS_LOBBY_CLIENT)
     .lobby_options=lobby_options,
