@@ -23,5 +23,11 @@
       ]
     }
   ],
-  "cover": "recomp/launcher/boxart.tga"
+  "cover": "recomp/launcher/boxart.tga",
+  "payload": [
+    {
+      "source": "title",
+      "path": "recomplauncher.json"
+    }
+  ]
 }

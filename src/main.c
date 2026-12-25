@@ -10,6 +10,7 @@
 #include "snes/ppu.h"
 #include "snes/snes.h"
 #include "smw_renderer.h"
+#include "smw_launcher_data.h"
 #include "smw_replay.h"
 #include "smw_spc_player.h"
 #include "mods/coop/coop_runtime.h"
@@ -67,6 +68,8 @@ static void migrate_music(void) {
   if(!snes_mod_runtime_save_preferences_c())return;
   legacy_msu1_dir[0]=0;ConfigSetBindings(NULL,0);g_config_dirty=true;
 }
+/* Before migrate_music, which leaves a music pack that is already chosen. */
+static void mods_ready(void) {SmwLauncherApplyModFiles();migrate_music();}
 static struct SpcPlayer *create_spc(void) {
   /* The shared host has created its APU mutex before this callback. */
   smw_falcon_presentation_audio_ready();
@@ -106,6 +109,7 @@ static void ready(void) {
 static void reset(void) { SmwCoopResetSession(); SmwRendererResetScene(); }
 static void stop(void) {
   if(SmwCoopEnabled()) SmwCoopStorageShutdown(SmwCoopStorageSelected());
+  SmwLauncherShutdown();
 }
 static void prepare(int dw,int dh,int *w,int *h) {
   g_smw_viewport=SmwCalculateViewport(&g_smw_video,dw,dh,
@@ -160,7 +164,7 @@ int main(int argc,char **argv) {
   static const char *const required_mods[]={"super-mario-world.gameplay.native-coop",NULL};
   const SnesDesktopHostGame game={
     .required_mod_packages=required_mods,
-    .mods_initialized=migrate_music,.sram_read_allowed=read_sram,.sram_write_allowed=write_sram,
+    .mods_initialized=mods_ready,.sram_read_allowed=read_sram,.sram_write_allowed=write_sram,
 #ifdef SMW_COOP_BUILD
     .display_name="Super Mario World Co-op",.window_title="Super Mario World Co-op",
     .launcher_title="Super Mario World Co-op",
@@ -195,5 +199,7 @@ int main(int argc,char **argv) {
     .lobby_options=lobby_options,
 #endif
   };
+  const int refused=SmwLauncherPrepare(&argc,&argv,game.expected_sha256_hex,game.display_name);
+  if(refused)return refused;
   return snesrecomp_desktop_main(&game,argc,argv);
 }
