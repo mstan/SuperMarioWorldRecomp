@@ -333,6 +333,54 @@ static void sprite_parts(void) {
   SmwRendererDraw(surface,558*4,native);
   for(int x=0;x<558;++x)assert(pixel[100*558+x]==0);
 }
+/* Super Mario World #64: CODE_01A3DF parks generic tiles outside the picture's
+ * height at X=$180 as 8x8 tiles. Their wrapped Y stays on the picture, so they
+ * must keep the original's hidden position wherever the sprite stands. */
+static void parked_tiles(void) {
+  static const int heights[]={-240,-96,-33,-17,224,240,257,336,480};
+  static const int widths[]={256,342,682,2134};
+  const uint32_t *pixel=(const uint32_t *)surface;
+  for(unsigned w=0;w<4;++w) for(unsigned actors=0;actors<2;++actors) {
+    memset(g_ram,0,sizeof(g_ram));memset(&test_ppu,0,sizeof(test_ppu));
+    memset(native,0,sizeof(native));
+    SmwRendererResetScene();g_ram[0x100]=20;g_ram[0x5e]=31;word(0x1a,4096);
+    int width=widths[w];
+    g_smw_video=(SmwVideoSettings){true,true,0};
+    g_smw_viewport=(SmwViewport){width,(width-256)/2,width/192.0};
+    test_ppu.inidisp=15;test_ppu.bgmode=1;test_ppu.obsel=0;test_ppu.screenEnabled[0]=16;
+    test_ppu.cgram[129]=31;
+    for(int y=0;y<8;++y)test_ppu.vram[y]=0xff;
+    for(int i=0;i<128;++i)test_ppu.oam[i*2]=0xf000;
+    /* The tile left beside the parked one by the same actor stays visible. */
+    for(int x=-64;x<=320;x+=8) for(unsigned i=0;i<=sizeof(heights)/sizeof(*heights);++i) {
+      bool visible=i==sizeof(heights)/sizeof(*heights);
+      int y=visible?100:heights[i];
+      unsigned pos=((y&255)<<8)|(visible?(unsigned)x&255:0x80);
+      unsigned high=visible?(x<0||x>=256):1;
+      word(0x300,0xf000);word(0x302,0);
+      if(actors)SmwRendererBeginActor(0,5);
+      SmwRendererRecordSprite(5,x,y,0,4);
+      word(0x300,pos);word(0x302,0x3000);g_ram[0x460]=high;
+      if(actors)SmwRendererEndActor();
+      test_ppu.oam[128]=(uint16_t)pos;test_ppu.oam[129]=0x3000;test_ppu.highOam[16]=(uint8_t)high;
+      /* Displays above 60 Hz compose the 4:3 picture from the same list. */
+      for(int pass=0;pass<(width==256?2:1);++pass) {
+        SmwRendererLatchFrame();SmwRendererBeginFrame();
+        for(int line=1;line<=224;++line)SmwRendererCaptureLine(&test_ppu,line);
+        SmwRendererCompleteFrame();
+      }
+      SmwRendererSetPhase(width==256?.5:1);
+      SmwRendererDraw(surface,width*4,native);
+      SmwRendererSetPhase(1);
+      unsigned drawn=0;
+      for(int n=0;n<width*224;++n)drawn+=pixel[n]!=0;
+      int left=x+SmwRendererNativeOffset(), columns=0;
+      for(int c=0;c<8;++c)columns+=left+c>=0 && left+c<width;
+      assert(drawn==(visible?8u*columns:0));
+    }
+  }
+  SmwRendererResetScene();
+}
 static void completed_draws(void) {
   memset(g_ram,0,sizeof(g_ram));memset(&test_ppu,0,sizeof(test_ppu));
   SmwRendererResetScene();g_ram[0x100]=20;g_ram[0x5e]=31;
@@ -697,4 +745,4 @@ static void raster_storage(void) {
            (y==2 || y==3?0x00ff00u:0xff0000u));
   SmwRendererResetScene();
 }
-int main(void) { geometry();spawn();shooter_continuation();spawn_lifecycle();ghost_house_capacity();objects();sprite_parts();completed_draws();transitions();map16();pipe_variants();hud();parallax();camera_timing();between_frames();raster_storage();puts("geometry, shooter continuation, spawn lifecycle/save state and ghost-house capacity, signed OAM/sprite parts, independent sprite draws, transitions, Map16/pipe variants, anchored HUD, parallax, presentation camera timing, in-between pictures and immutable VRAM raster storage: passed");return 0; }
+int main(void) { geometry();spawn();shooter_continuation();spawn_lifecycle();ghost_house_capacity();objects();sprite_parts();parked_tiles();completed_draws();transitions();map16();pipe_variants();hud();parallax();camera_timing();between_frames();raster_storage();puts("geometry, shooter continuation, spawn lifecycle/save state and ghost-house capacity, signed OAM/sprite parts, parked tiles, independent sprite draws, transitions, Map16/pipe variants, anchored HUD, parallax, presentation camera timing, in-between pictures and immutable VRAM raster storage: passed");return 0; }

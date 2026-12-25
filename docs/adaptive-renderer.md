@@ -96,6 +96,8 @@ composite sprites advance the allocation. This keeps adjacent sprites' inferred
 allocation spans from stealing a Piranha head. Final tile/attribute changes by
 the caller are retained at the object boundary and latched at NMI. Native vertical
 culling still applies.
+The original hides a tile above or below the picture by parking it at X=$180
+(CODE_01A3DF); a parked tile gets no draw origin at any width.
 Fireballs and Chuck baseballs have separate ownership/lifecycle hooks. Baseballs
 use the expanded horizontal bounds with Screen-based spawning and retain native
 despawn behavior with Original 4:3 spawning. Native initialization and allocation still
