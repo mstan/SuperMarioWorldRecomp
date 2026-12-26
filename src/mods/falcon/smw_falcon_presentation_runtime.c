@@ -252,6 +252,10 @@ static int load_final_cache(const char *cache) {
 }
 
 static int default_cache_root(char *out, size_t size) {
+    /* An external launcher keeps everything this game writes in one folder. */
+    const char *data = getenv("RECOMPLAUNCHER_DATA");
+    if (absolute_path(data))
+        return snprintf(out, size, "%s/cache/smash64", data) < (int)size;
 #ifdef _WIN32
     const char *local = getenv("LOCALAPPDATA");
     if (!absolute_path(local)) return 0;

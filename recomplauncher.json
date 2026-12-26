@@ -1,0 +1,151 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "repo": "mstan/SuperMarioWorldRecomp",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Your Super Mario World (USA) ROM (.sfc or .smc)",
+      "help": "Only the USA release works, unpacked and unpatched. A copier header is fine.",
+      "formats": [{ "type": "file", "extensions": ["sfc", "smc"] }],
+      "dumps": [{ "name": "USA", "size": 524288, "crc32": "b19ed489" }]
+    },
+    {
+      "id": "smash64",
+      "label": "Your Super Smash Bros. (USA) ROM (.z64, .v64 or .n64)",
+      "help": "Only for the experimental Captain Falcon mod. Turn it on under Mods in the game's own launcher.",
+      "role": "other",
+      "optional": true,
+      "formats": [{ "type": "file", "extensions": ["z64", "v64", "n64"] }]
+    },
+    {
+      "id": "msu1",
+      "label": "Your MSU-1 music pack (its .msu file or folder)",
+      "help": "Only for the MSU-1 Audio mod. Turn it on under Mods in the game's own launcher.",
+      "role": "other",
+      "optional": true,
+      "formats": [{ "type": "file", "extensions": ["msu"] }, { "type": "folder" }]
+    }
+  ],
+  "start": {
+    "program": ["SuperMarioWorldSNESRecomp.exe", "Super Mario World.AppImage"],
+    "args": ["--game={input:game}", "--smash64-rom={input:smash64}", "--msu1={input:msu1}"],
+    "env": { "SNESRECOMP_COVERAGE_DIR": "{data}/coverage" },
+    "opens": "game"
+  },
+  "config": [
+    {
+      "id": "main",
+      "format": "ini",
+      "file": [{ "path": "{data}/config.ini" }],
+      "ensure": {
+        "Graphics/WindowSize": "1280x720",
+        "Graphics/WindowScale": "3",
+        "Graphics/NoSpriteLimits": "1",
+        "KeyMap/KeyMapVersion": "2"
+      },
+      "new": {
+        "KeyMap/WindowBigger": "Ctrl+Up",
+        "KeyMap/WindowSmaller": "Ctrl+Down"
+      }
+    }
+  ],
+  "settings": [
+    {
+      "id": "window", "label": "Window", "group": "Picture",
+      "choices": [
+        { "label": "Windowed", "set": { "Graphics/Fullscreen": "0" } },
+        { "label": "Borderless fullscreen", "set": { "Graphics/Fullscreen": "1" } },
+        { "label": "Exclusive fullscreen", "set": { "Graphics/Fullscreen": "2" } }
+      ],
+      "defaults": { "Graphics/Fullscreen": "0" }
+    },
+    {
+      "id": "size", "label": "Window size", "group": "Picture",
+      "help": "Widescreen fills the window's shape, so a 4:3 window shows the original view.",
+      "choices": [
+        { "label": "960 x 720 (4:3)", "set": { "Graphics/WindowSize": "960x720" } },
+        { "label": "1280 x 720", "set": { "Graphics/WindowSize": "1280x720" } },
+        { "label": "1600 x 900", "set": { "Graphics/WindowSize": "1600x900" } },
+        { "label": "1920 x 1080", "set": { "Graphics/WindowSize": "1920x1080" } },
+        { "label": "2560 x 1440", "set": { "Graphics/WindowSize": "2560x1440" } }
+      ],
+      "defaults": { "Graphics/WindowSize": "1280x720", "Graphics/Fullscreen": "0" },
+      "when": { "Graphics/Fullscreen": "0" }
+    },
+    {
+      "id": "aspect", "label": "Pixel shape", "group": "Picture",
+      "help": "4:3 is how a TV showed them. Widescreen is separate: it's on unless you turn it off under Mods in the game's own launcher.",
+      "choices": [
+        { "label": "4:3", "set": { "Graphics/DisplayAspect": "4:3" } },
+        { "label": "8:7", "set": { "Graphics/DisplayAspect": "8:7" } },
+        { "label": "1:1", "set": { "Graphics/DisplayAspect": "1:1" } }
+      ],
+      "defaults": { "Graphics/DisplayAspect": "4:3" }
+    },
+    {
+      "id": "filter", "label": "Smoothing", "group": "Picture",
+      "help": "Softens the edges of the pixels.",
+      "choices": [
+        { "label": "Off", "set": { "Graphics/LinearFiltering": "0" } },
+        { "label": "On", "set": { "Graphics/LinearFiltering": "1" } }
+      ],
+      "defaults": { "Graphics/LinearFiltering": "0" }
+    },
+    {
+      "id": "integer", "label": "Whole-number scaling", "group": "Picture",
+      "help": "Makes every pixel the same size, with a border where the picture doesn't fill the screen.",
+      "choices": [
+        { "label": "Off", "set": { "Graphics/IntegerScaling": "0" } },
+        { "label": "On", "set": { "Graphics/IntegerScaling": "1" } }
+      ],
+      "defaults": { "Graphics/IntegerScaling": "0" }
+    },
+    {
+      "id": "vsync", "label": "VSync", "group": "Picture",
+      "help": "Stops tearing by waiting for the screen's refresh.",
+      "choices": [
+        { "label": "On", "set": { "Graphics/VSync": "1" } },
+        { "label": "Adaptive", "set": { "Graphics/VSync": "adaptive" } },
+        { "label": "Off", "set": { "Graphics/VSync": "0" } }
+      ],
+      "defaults": { "Graphics/VSync": "1" }
+    },
+    {
+      "id": "volume", "label": "Volume", "group": "Sound",
+      "slider": { "key": "Sound/Volume", "min": 0, "max": 100, "step": 5, "format": "%g" },
+      "defaults": { "Sound/Volume": "100" }
+    }
+  ],
+  "system": {
+    "linux": {
+      "glibc": "2.38",
+      "minimum": { "os": "A 2023 or newer Linux system (glibc 2.38)" }
+    }
+  },
+  "saves": [
+    "{data}/saves",
+    "{data}/config.ini",
+    "{data}/keybinds.ini",
+    "{data}/mods/preloaded/state.toml",
+    "{data}/keyboard-profiles"
+  ],
+  "folders": {
+    "saves": [{ "path": "{data}/saves" }],
+    "mods": [{ "path": "{data}/mods/preloaded/packages" }],
+    "screenshots": [{ "path": "{data}/screenshots" }],
+    "logs": [
+      { "path": "{install}/logs", "if": "{install}/SuperMarioWorldSNESRecomp.exe" },
+      { "path": "{data}/logs" }
+    ]
+  },
+  "actions": [
+    { "id": "saves", "label": "Open Saves Folder", "open": "saves" },
+    { "id": "screenshots", "label": "Open Screenshots Folder", "open": "screenshots" },
+    { "id": "mods", "label": "Open Mods Folder", "help": "Turn mods on, and add a .snesmod file, in the game's own launcher. Ctrl+L or Select+L3 opens it during play.", "open": "mods" }
+  ],
+  "exit_codes": {
+    "20": "That isn't the Super Mario World (USA) ROM. Pick your copy again on the game's page. It has to be the .sfc or .smc file itself, not a zip.",
+    "21": "The game couldn't write to its data folder. Check that the drive isn't full or read-only, then try again."
+  }
+}

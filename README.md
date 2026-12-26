@@ -1,5 +1,7 @@
 # Super Mario World
 
+<a href="https://recomplauncher.com/game/supermarioworldrecomp"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+
 Native Super Mario World with adaptive widescreen, native simultaneous co-op,
 MSU-1 music, Gameplay Diagnostics and the optional Captain Falcon controller.
 The engine owns building, the launcher and release packaging.
