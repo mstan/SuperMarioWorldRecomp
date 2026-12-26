@@ -30,6 +30,11 @@ uint32_t SmwFrameDriverDiagnosticState(void) {
 void SmwRestoreFrameDriverDiagnosticState(uint32_t state) {
   g_did_reset=(state&1)!=0;g_first_frame_done=(state&2)!=0;
 }
+/* RtlGameInfo.hardware_reset and session_reset: "already booted" is host state,
+ * so a reset machine must run I_RESET again. Without it the window HDMA
+ * channel, OBJSEL, the OAM clear routine in WRAM and the sound program stay
+ * unset, and the title screen's circle never opens. */
+void SmwOnHardwareReset(void) { SmwRestoreFrameDriverDiagnosticState(0); }
 
 static SnesrecompExecutionMode smw_execution_mode(void) {
   /* Honor the configured native default rather than overriding it with a
@@ -46,7 +51,11 @@ void SmwDrawPpuFrame(void) {
 
   Dma *dma = g_dma;
 
-  dma_startDma(dma, mirror_hdmaenable, true);
+  /* I_NMI wrote $420C before this frame's game code ran. The game's mirror is
+   * already the next frame's value: pressing a button while the title circle
+   * grows opens the window and clears the mirror, and the picture in progress
+   * still has to load that open window, which the file menu then keeps. */
+  dma_startDma(dma, g_snesrecomp_last_hdmaen, true);
 
   /* This is the last host seam before ppu_runLine(0) snapshots OBJ.  The
    * Falcon presentation bridge must relocate only the completed, transient

@@ -29,11 +29,15 @@ def main():
         flags.extend(['-I', str(directory)])
     sources = [
         engine / 'runner/src/mod_runtime.cpp',
+        *[engine / f'runner/src/{name}.c' for name in
+          ('mod_group', 'mod_hook', 'mod_operand', 'program_module', 'program_sources',
+           'program_source_cover')],
         engine / 'runner/src/crc32.c',
         engine / 'runner/src/sha256.c',
         engine / 'runner/src/sha1.c',
         engine / 'runner/src/rom_identity.c',
         engine / 'runner/src/snes/tier2_capture.c',
+        engine / 'runner/src/snes/cart.c',
         core / 'src/runtime.cpp', core / 'src/rmod_sha256.c', core / 'src/rmod_crc32.c',
         ROOT / 'src/mods/smw_coop_plugin.c',
         *[ROOT / f'src/mods/coop/{name}.c' for name in

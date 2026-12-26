@@ -12,7 +12,9 @@ Fit follows the drawable window, including fullscreen and live resizing. It
 keeps 224 lines and the native 7:6 pixel aspect: 4:3 uses 256 columns, 16:9
 uses 342, 32:9 uses 682, and 100:9 uses 2134. Width is rounded to an even
 number. Views narrower than 4:3 are letterboxed; the host allocation ceiling
-is 16384 columns. The visible area stops at actual horizontal level bounds.
+is 16384 columns. The visible area stops at actual horizontal level bounds:
+the last screen the game's own camera can reach (`$5E`), or the two screens of
+a vertical level. A room narrower than the view keeps its left edge.
 
 Screen-based spawning uses the visible horizontal area plus a 32-pixel
 lookahead and extends ordinary despawn bounds. It scans while stationary at
@@ -162,6 +164,7 @@ python tools/test_adaptive_spawns.py --state build-adaptive/playtest/saves/save2
 python tools/test_adaptive_background.py --window 2048x352
 python tools/test_adaptive_background.py --window 2000x180
 python tools/test_adaptive_background.py --window 1280x720
+python tools/test_title_screen.py --build build-adaptive
 python tools/test_adaptive_transitions.py --scenario exit --state /path/to/right-exit.sav
 python tools/test_adaptive_transitions.py --scenario pipe --state /path/to/yi2-pipe-colors.sav
 python tools/test_adaptive_transitions.py --audio --state /path/to/right-exit.sav --window 2000x180
@@ -169,7 +172,7 @@ python tools/test_adaptive_ghost_house.py --state /path/to/ghost-house.sav
 python tools/test_adaptive_ghost_house.py --state /path/to/ghost-house.sav --scenario standing
 ```
 
-Standalone checks cover arbitrary geometry, level edges, Map16 quadrants and
+Standalone checks cover arbitrary geometry, level edges, the mosaic grid, Map16 quadrants and
 screen addressing, all eight pipe definitions across four screen variants,
 spawn lookahead/original policy, fireballs, OAM reuse and
 coordinates beyond 2048, and actual HUD pixels at three wide ratios and two

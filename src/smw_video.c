@@ -15,6 +15,19 @@ int SmwViewOffset(SmwViewport view, int camera, int level_width) {
   return offset;
 }
 
+/* $00:F749 stops Layer1XPos at (LastScreenHoriz-1)*256, or at $80 when that is
+ * negative (Reznor and the rotating boss rooms). Past that the level is not
+ * finished: its ground just ends, so a wide view must stop there as well. */
+int SmwLevelWidth(unsigned last_screen) {
+  return last_screen ? (int)last_screen * 256 : 0x80 + 256;
+}
+int SmwLevelViewOffset(SmwViewport view, int camera, unsigned screen_mode, unsigned last_screen) {
+  if (!(screen_mode & 1)) return SmwViewOffset(view, camera, SmwLevelWidth(last_screen));
+  /* A vertical level is two screens wide; $00:F75C keeps its camera in 0..$100. */
+  if (view.width > 512) return camera + (view.width - 512) / 2;
+  return SmwViewOffset(view, camera, 512);
+}
+
 SmwViewport SmwCalculateViewport(const SmwVideoSettings *s, int w, int h,
                                  SnesDisplayAspect display_aspect) {
   double target = s->aspect;

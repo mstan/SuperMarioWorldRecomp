@@ -91,7 +91,7 @@ static bool short_ground_scene(void) {
       ((level==0 && tileset==7) || (level==0x28 && tileset==4));
 }
 static int background_shift(void) {
-  if (world_layer(1) || (frame_ram[0x5b] & 1)) return 0;
+  if (world_layer(1)) return 0;
   /* $00:F79D: BG2 follows BG1 at zero, full or half speed. Project that
    * camera component from the visible origin, not the embedded 256px view.
    * Otherwise the left clamp drags scenery with Mario until native_x stops
@@ -268,8 +268,8 @@ void SmwRendererBeginFrame(void) {
   if (!g_smw_video.enabled) return;
   capture_failed = !SnesRasterSnapshotBegin(&vram_snapshots, 0x10000, 224);
   native_x = g_smw_viewport.extra;
-  if (level_scene && !(frame_ram[0x5b] & 1))
-    native_x = SmwViewOffset(g_smw_viewport, read16(frame_ram, 0x1a), (frame_ram[0x5e]+1)*256);
+  if (level_scene)
+    native_x = SmwLevelViewOffset(g_smw_viewport, read16(frame_ram, 0x1a), frame_ram[0x5b], frame_ram[0x5e]);
   if (level_scene && castle_entrance()) native_x=g_smw_viewport.width-256;
 }
 void SmwRendererBeginHardwareRaster(const Ppu *p) {
@@ -392,6 +392,8 @@ bool SmwRendererMapTile(const uint8_t *ram, unsigned layer, int x, int y, uint16
     screen = (unsigned)y >> 8;
     index = ((x >> 8) * 256) + ((y & 255) >> 4) * 16 + ((x & 255) >> 4);
   } else {
+    /* A room narrower than the view may run on past its last screen: SMW's
+     * own objects spill into the next one. Show what the level built there. */
     if (x >= ((int)ram[0x5e] + 1) * 256 || y >= 432) return false;
     screen = (unsigned)x >> 8;
     index = (y >> 4) * 16 + ((x & 255) >> 4);
@@ -483,8 +485,16 @@ static bool window(const Ppu *p, int layer, int x) {
     case 2: return a != b; default: return a == b;
   }
 }
-static uint16_t background(const Ppu *p, const RasterLine *l, unsigned layer, int x, int y) {
+static uint16_t background(const Ppu *p, const RasterLine *l, unsigned layer, int x, int y, int shift) {
   static const unsigned low[] = {8,7,1}, high[] = {12,11,3};
+  /* Blocks belong to the screen: they start at the native left edge and at
+   * scanline 1, whatever the layer's scroll or parallax projection. */
+  if (p->mosaic & (1u << layer)) {
+    int m = (p->mosaic >> 4) + 1;
+    x -= ((x % m) + m) % m;
+    y -= (y - 1) % m;
+  }
+  x += shift;
   /* The entrance is a fixed scene. Keep its building at the right edge and
    * continue the original left grass strip across the exposed foreground. */
   if(layer==0 && x<0 && castle_entrance()) {
@@ -519,11 +529,6 @@ static uint16_t background(const Ppu *p, const RasterLine *l, unsigned layer, in
   unsigned tile_shift = PPU_bigTiles(p, layer) ? 4 : 3;
   int size = 1 << tile_shift;
   int bpp = layer == 2 ? 2 : 4;
-  if (p->mosaic & (1u << layer)) {
-    int m = (p->mosaic >> 4) + 1;
-    x -= ((x % m) + m) % m;
-    y -= y % m;
-  }
   int px = (x + p->hScroll[layer]) & 1023;
   int py = (y + p->vScroll[layer]) & 1023;
   unsigned sc = p->bgXsc[layer], tx = (unsigned)px>>tile_shift, ty = (unsigned)py>>tile_shift;
@@ -703,13 +708,13 @@ void SmwRendererDraw(uint8_t *pixels,size_t pitch,const uint8_t *stock) {
       int x=sx-native_x;
       uint16_t bg[3];
       for(int layer=0;layer<3;++layer)
-        bg[layer]=background(&raster,l,layer,x+(layer==1?shift:0),y+1);
+        bg[layer]=background(&raster,l,layer,x,y+1,layer==1?shift:0);
       dst[sx]=compose(&raster,l,brightness,bg,objects[sx],x);
       if(control && x>=0 && x<256) {
         /* Compare the original projection to the native PPU as well. This
          * checks every native-area pixel without excusing a sky rectangle
          * that could also contain broken foreground, sprites or color math. */
-        if(shift) bg[1]=background(&raster,l,1,x,y+1);
+        if(shift) bg[1]=background(&raster,l,1,x,y+1,0);
         native_control[y*256+x]=shift?compose(&raster,l,brightness,bg,objects[sx],x):dst[sx];
       }
     }
@@ -846,13 +851,22 @@ void SmwRendererDiagnostics(const uint8_t *stock, const uint8_t *image, size_t p
   fwrite(header,1,54,f);
   for(int y=223;y>=0;--y) fwrite(image+(size_t)y*pitch,4,g_smw_viewport.width,f);
   fclose(f);
-  if(requested) {
+  if(requested && captured==224 && !capture_failed) {
     if(strchr(requested,',')) snprintf(path,sizeof(path),"%s/frame-%06u.swr",directory,frame);
     else snprintf(path,sizeof(path),"%s/frame.swr",directory);
     f=fopen(path,"wb");
     if(f) {
       fwrite(frame_ram,1,sizeof(frame_ram),f);
-      fwrite(lines,1,sizeof(lines),f);
+      /* One self-contained record per scanline, as tools/renderer_visibility.py
+       * reads it: the shared VRAM image is written out, never its pointer. */
+      for(int y=0;y<224;++y) {
+        const RasterLine *l=&lines[y];
+        fwrite(l->regs,1,sizeof(l->regs),f);
+        fwrite(l->palette,1,sizeof(l->palette),f);
+        fwrite(l->oam,1,sizeof(l->oam),f);
+        fwrite(l->vram,2,0x8000,f);
+        fwrite(l->high,1,sizeof(l->high),f);
+      }
       fwrite(latched,1,sizeof(latched),f);
       fwrite(stock,1,256*224*4,f);
       fclose(f);
