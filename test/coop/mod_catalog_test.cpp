@@ -5,6 +5,7 @@ extern "C" {
 #include "mods/coop/coop_runtime.h"
 }
 #include <cassert>
+#include <cstdint>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -15,6 +16,16 @@ namespace fs = std::filesystem;
 extern "C" void snes_variant_clear_declared(void) {}
 extern "C" const SnesContentVariant *snes_variant_register_declared(const SnesVariantDecl *) {
   return nullptr;
+}
+// Hooks and operands read the loaded machine. This catalog declares none, so
+// the machine and its mappers stay absent, as in the engine's group test.
+extern "C" {
+struct Snes *g_snes = nullptr;
+uint32_t sdd1_mmc_offset(struct Sdd1 *, uint32_t) { return UINT32_MAX; }
+uint32_t sdd1_lorom_window_offset(struct Sdd1 *, uint8_t, uint16_t) { return UINT32_MAX; }
+uint8_t *sa1_cpu_memory_ptr(struct Sa1 *, uint8_t, uint16_t) { return nullptr; }
+bool interp_bridge_add_pre_opcode_hook(uint32_t, void (*)(void)) { return true; }
+bool interp_bridge_remove_pre_opcode_hook(uint32_t, void (*)(void)) { return true; }
 }
 static const char *package_id = "super-mario-world.gameplay.native-coop";
 
