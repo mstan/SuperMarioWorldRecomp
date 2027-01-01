@@ -13,6 +13,7 @@ set(SMW_TITLE_SOURCES
     src/smw_video.c
     src/smw_renderer.c
     src/smw_renderer_hooks.c
+    src/smw_wide_effects.c
     src/smw_spc_player.c
     src/mods/falcon/falcon_locomotion.c
     src/mods/falcon/captain_falcon_foreign.c

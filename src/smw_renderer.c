@@ -2,6 +2,7 @@
  * Super Metroid custom renderer; level addressing and object ownership are SMW.
  * Per-line immutable snapshots retain IRQ/HDMA changes without replaying logic. */
 #include "smw_renderer.h"
+#include "smw_wide_effects.h"
 #include "raster_snapshot.h"
 #include "snes/mode7_hd.h"
 #include "snes/ppu_brightness.h"
@@ -44,8 +45,9 @@ typedef struct DrawList { SpriteDraw *items; size_t count, capacity; } DrawList;
 static DrawList pending_draws, latched_draws;
 static size_t draw_start[129];
 static struct {
-  bool active;
+  bool active, placed;
   unsigned kind, index;
+  int origin;
   uint8_t before[512];
   OamOwner exact[128];
   SpriteOwner inferred[64];
@@ -157,10 +159,19 @@ static void append_draw(SpriteDraw draw) {
 }
 void SmwRendererBeginActor(unsigned kind,unsigned index) {
   SmwRendererEndActor();
-  if (kind>1 || index>=(kind?10u:12u)) return;
+  static const uint8_t slots[kSmwDraw_Kinds]={12,10,4,4,4,6,12,0};
+  if (kind>=kSmwDraw_Kinds || index>=slots[kind]) return;
   memset(&actor_draw,0,sizeof(actor_draw));
   actor_draw.active=true;actor_draw.kind=kind;actor_draw.index=index;
   memcpy(actor_draw.before,g_ram+0x200,sizeof(actor_draw.before));
+  actors_ran=true;
+}
+void SmwRendererActorOrigin(int x) { actor_draw.placed=true;actor_draw.origin=x; }
+void SmwRendererRecordBackgroundTile(unsigned slot) {
+  if (slot>=128) return;
+  unsigned pos=read16(g_ram,0x200+slot*4),attr=read16(g_ram,0x202+slot*4);
+  pending[slot]=(OamOwner){(int)(pos&255),(uint16_t)pos,(uint16_t)attr,true};
+  append_draw((SpriteDraw){pending[slot],slot,g_ram[0x420+slot]&3,kSmwDraw_Background,slot,0,{0}});
   actors_ran=true;
 }
 void SmwRendererEndActor(void) {
@@ -175,6 +186,9 @@ void SmwRendererEndActor(void) {
     int x;
     if (exact->valid) {
       x=exact->x+(int8_t)((pos&255)-(exact->position&255));
+    } else if (actor_draw.placed) {
+      if (!memcmp(actor_draw.before+slot*4,g_ram+0x200+slot*4,4)) continue;
+      x=actor_draw.origin+(int8_t)((pos&255)-(actor_draw.origin&255));
     } else {
       if (slot<64) continue;
       const SpriteOwner *owner=&actor_draw.inferred[slot-64];
@@ -372,6 +386,7 @@ static bool prepare_between(void) {
       const SpriteDraw *old=&older->draws.items[j];
       if (old->slot!=draw->slot || old->kind!=draw->kind || old->actor!=draw->actor) continue;
       int x=draw->image.x-old->image.x;
+      if (draw->kind==kSmwDraw_Background) x=wrapped(x,256);
       int y=wrapped((draw->image.position>>8)-(old->image.position>>8),256);
       int distance=abs(x+pan[0])+abs(y+pan[1]);
       if (!sprite_moved(x,y,pan) || distance>=best) continue;
@@ -613,8 +628,14 @@ static void sprites(const Ppu *p, const RasterLine *l, int y, bool between) {
     for (size_t i=draw_start[slot];i<draw_start[slot+1];++i) {
       const SpriteDraw *draw=&latched_draws.items[i];
       const int *lag=between?draw->behind:still;
-      sprite_piece(p,l,y,slot,draw->image.position,draw->image.attr,draw->high,
-                   draw->image.x-lag[0],lag[1]);
+      int x=draw->image.x-lag[0], last=x;
+      if (draw->kind==kSmwDraw_Background) {
+        /* The tiles that it belongs to repeat across the view, at the same shift. */
+        x=-native_x-63+((x-background_shift()+native_x+63)&255);
+        last=g_smw_viewport.width-native_x-1;
+      }
+      for (;x<=last;x+=256)
+        sprite_piece(p,l,y,slot,draw->image.position,draw->image.attr,draw->high,x,lag[1]);
       if (draw->image.position==pos && draw->image.attr==attr && draw->high==hi)
         captured_native=true;
     }
@@ -737,9 +758,14 @@ static bool alias_footprint(int x,int y) {
     unsigned hi=(l->high[slot/4]>>((slot%4)*2))&3;
     bool matches=o->position==l->oam[slot*2] && o->attr==l->oam[slot*2+1] && d->high==hi;
     int old=(o->position&255)-((d->high&1)<<8);
-    if (matches && old==o->x) continue;
     int size=sizes[l->regs[offsetof(Ppu,obsel)]>>5][(d->high>>1)&1];
     if (((y-(o->position>>8))&255)>=(unsigned)size) continue;
+    if (d->kind==kSmwDraw_Background) {
+      /* Drawn at every repeat of the shifted BG2, where the original has one. */
+      if (((x-old)&255)<(unsigned)size || ((x-old+background_shift())&255)<(unsigned)size) return true;
+      continue;
+    }
+    if (matches && old==o->x) continue;
     if (matches && x>=old && x<old+size) return true;
     if ((!matches || outside_native(o->x,size)) && x>=o->x && x<o->x+size) return true;
   }

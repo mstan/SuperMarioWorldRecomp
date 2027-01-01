@@ -801,4 +801,114 @@ static void mosaic(void) {
   assert(pixel[3*342+offset]==pixel[offset] && pixel[4*342+offset]==pixel[7*342+offset]);
   test_ppu.mosaic=0;SmwRendererResetScene();
 }
-int main(void) { geometry();level_edges();mosaic();spawn();shooter_continuation();spawn_lifecycle();ghost_house_capacity();objects();sprite_parts();parked_tiles();completed_draws();transitions();map16();pipe_variants();hud();parallax();camera_timing();between_frames();raster_storage();puts("geometry, level edges, mosaic grid, shooter continuation, spawn lifecycle/save state and ghost-house capacity, signed OAM/sprite parts, parked tiles, independent sprite draws, transitions, Map16/pipe variants, anchored HUD, parallax, presentation camera timing, in-between pictures and immutable VRAM raster storage: passed");return 0; }
+/* Self-scrolling levels: Mario stops, and is pushed out, at the edges of the view. */
+static void autoscroll_edges(void) {
+  CpuState cpu={0};memset(g_ram,0,sizeof(g_ram));g_ram[0x100]=20;g_ram[0x5e]=20;
+  g_smw_video=(SmwVideoSettings){true,true,0};g_smw_viewport=(SmwViewport){398,71,16.0/9};
+  g_ram[0x143e]=1;
+  /* camera, screen x, past the edge, right edge, fatal. The left margin is 0 at
+   * the start of the level and the whole added view at its end (20 screens). */
+  const struct { int camera,x; bool over,right,fatal; } cases[]={
+    {2048,-71+8,false,false,false},{2048,-71+7,true,false,false},{2048,-72,true,false,true},
+    {2048,0xe8+71,false,false,false},{2048,0xe9+71,true,true,false},{2048,0xf0+71,true,true,true},
+    {0,8,false,false,false},{0,7,true,false,false},{0,0xe8+142,false,false,false},{0,0xe9+142,true,true,false},
+    {4864,8-142,false,false,false},{4864,7-142,true,false,false},{4864,0xe9,true,true,false}};
+  for(unsigned i=0;i<sizeof(cases)/sizeof(*cases);++i) {
+    word(0x1a,cases[i].camera);word(0x1462,cases[i].camera);word(0x94,cases[i].camera+cases[i].x);
+    cpu._flag_C=!cases[i].fatal;SmwRendererGuestHook(&cpu,0x00E9A5);
+    assert(cpu._flag_C==cases[i].fatal && (cpu.P&1)==cases[i].fatal);
+    cpu._flag_Z=1;cpu._flag_N=!cases[i].over;cpu.Y=7;SmwRendererGuestHook(&cpu,0x00E9C8);
+    assert(!cpu._flag_Z && cpu._flag_N==cases[i].over && ((cpu.P>>7)&1)==cases[i].over);
+    if(cases[i].over) assert(cpu.Y==!cases[i].right);
+  }
+  /* The game's own test stands in every other scene, and without the wide view. */
+  word(0x1a,2048);word(0x1462,2048);word(0x94,2048-40);
+  for(int mode=0;mode<5;++mode) {
+    g_ram[0x143e]=mode==0?0:mode==1?3:0x0c;g_ram[0x1411]=mode==2;g_ram[0x5b]=mode==3;
+    g_smw_video.enabled=mode!=4;
+    cpu.Y=7;cpu._flag_N=1;cpu._flag_C=1;
+    SmwRendererGuestHook(&cpu,0x00E9C8);SmwRendererGuestHook(&cpu,0x00E9A5);
+    assert(cpu.Y==7 && cpu._flag_N==1 && cpu._flag_C==1);
+  }
+}
+static const uint32_t *draw_objects(void) {
+  for(int i=0;i<128;++i) {
+    test_ppu.oam[i*2]=(uint16_t)(g_ram[0x200+i*4]|(g_ram[0x201+i*4]<<8));
+    test_ppu.oam[i*2+1]=(uint16_t)(g_ram[0x202+i*4]|(g_ram[0x203+i*4]<<8));
+  }
+  SmwRendererLatchFrame();SmwRendererBeginFrame();
+  for(int y=1;y<=224;++y)SmwRendererCaptureLine(&test_ppu,y);
+  SmwRendererDraw(surface,(size_t)g_smw_viewport.width*4,native);
+  return (const uint32_t *)surface;
+}
+static void object_scene(int width,int camera) {
+  memset(g_ram,0,sizeof(g_ram));memset(&test_ppu,0,sizeof(test_ppu));
+  SmwRendererResetScene();g_ram[0x100]=20;g_ram[0x5e]=20;word(0x1a,camera);
+  g_smw_video=(SmwVideoSettings){true,true,0};g_smw_viewport=(SmwViewport){width,(width-256)/2,16.0/9};
+  test_ppu.inidisp=15;test_ppu.bgmode=1;test_ppu.screenEnabled[0]=16;
+  test_ppu.cgram[129]=31;
+  for(int y=0;y<8;++y)test_ppu.vram[y]=0xff;
+  for(int i=0;i<128;++i)g_ram[0x201+i*4]=0xf0;
+}
+/* Flames belong to candles of a background that moves at half speed and repeats
+ * in the added view: each visible candle has its flame, in the same place. */
+static void candle_flames(void) {
+  const int width=912, left=328;
+  object_scene(width,2048);
+  g_ram[0x1413]=2;g_ram[0x1925]=0; /* BG2 follows at half speed */
+  CpuState cpu={0};cpu.X=1;cpu.Y=0xf4;g_ram[0x1893]=5;
+  word(0x3f4,100*256+40);word(0x3f6,0x3000);
+  SmwRendererGuestHook(&cpu,0x02FA83);
+  const uint32_t *line=draw_objects()+100*width;
+  int shift=left+(2048-left)/2-2048/2, flames=0;
+  for(int x=0;x<width;++x) {
+    bool flame=((x-left-40+shift)&255)<8;
+    assert((line[x]!=0)==flame);
+    flames+=flame;
+  }
+  assert(flames>=24);
+}
+/* Small effects beyond the native picture. */
+static void wide_effects(void) {
+  const int width=398, left=71, camera=2048;
+  CpuState cpu={0};
+  object_scene(width,camera);
+  /* A question block hit at x=-50 keeps bouncing there, and not at x=206. */
+  int x=camera-50;
+  g_ram[0x1699]=3;g_ram[0x16a5]=(uint8_t)x;g_ram[0x16ad]=(uint8_t)(x>>8);
+  SmwRendererGuestHook(&cpu,0x02903D);
+  cpu._flag_Z=0;SmwRendererGuestHook(&cpu,0x02922B);assert(cpu._flag_Z);
+  word(0x200,100*256+((x-camera)&255));word(0x202,0x3000);
+  SmwRendererGuestHook(&cpu,0x029398);
+  const uint32_t *line=draw_objects()+100*width;
+  assert(line[left-50] && !line[left+206]);
+  /* Outside the view, and for an effect inside the picture, nothing changes. */
+  x=camera-100;g_ram[0x16a5]=(uint8_t)x;g_ram[0x16ad]=(uint8_t)(x>>8);
+  SmwRendererGuestHook(&cpu,0x02903D);SmwRendererGuestHook(&cpu,0x02922B);assert(!cpu._flag_Z);
+  SmwRendererGuestHook(&cpu,0x029398);
+  /* Its coin: BCS would end it, because (x & 255) is past the native edge. */
+  object_scene(width,camera);x=camera-4;
+  g_ram[0x17d0]=1;g_ram[0x17e0]=(uint8_t)x;g_ram[0x17ec]=(uint8_t)(x>>8);
+  SmwRendererGuestHook(&cpu,0x0299F1);
+  cpu._flag_C=1;SmwRendererGuestHook(&cpu,0x029A31);assert(!cpu._flag_C);
+  SmwRendererGuestHook(&cpu,0x0299DF);
+  /* Smoke has only a low byte. Beside a sprite at x=300 it is at 304, not 48. */
+  object_scene(width,camera);SmwRendererStateLoaded(1);
+  word(0x94,camera+100);
+  cpu.X=5;g_ram[0xe4+5]=(uint8_t)(camera+300);g_ram[0x14e0+5]=(camera+300)>>8;
+  SmwRendererGuestHook(&cpu,0x0180AF);
+  g_ram[0x17c0]=1;g_ram[0x17c8]=(uint8_t)(camera+304);g_ram[0x17cc]=0x1b;
+  SmwRendererGuestHook(&cpu,0x0180B2);
+  cpu.X=0;SmwRendererGuestHook(&cpu,0x029046);
+  cpu._flag_C=1;SmwRendererGuestHook(&cpu,0x029755);assert(!cpu._flag_C);
+  /* A rewind forgets the place, which must not change what the game does. */
+  word(0x220,100*256+48);word(0x222,0x3000);
+  SmwRendererGuestHook(&cpu,0x029049);
+  line=draw_objects()+100*width;
+  assert(line[left+304] && !line[left+48]);
+  /* Mario makes skid smoke wherever he is visible. */
+  word(0x7e,0xffd0);cpu._flag_Z=0;SmwRendererGuestHook(&cpu,0x00FE56);assert(cpu._flag_Z);
+  g_ram[0x72]=1;SmwRendererGuestHook(&cpu,0x00FE56);assert(!cpu._flag_Z);
+  word(0x7e,0xff00);SmwRendererGuestHook(&cpu,0x00FD5E);assert(!cpu._flag_Z);
+}
+int main(void) { geometry();level_edges();mosaic();autoscroll_edges();candle_flames();wide_effects();spawn();shooter_continuation();spawn_lifecycle();ghost_house_capacity();objects();sprite_parts();parked_tiles();completed_draws();transitions();map16();pipe_variants();hud();parallax();camera_timing();between_frames();raster_storage();puts("geometry, level edges, mosaic grid, self-scrolling edges, candle flames, small effects, shooter continuation, spawn lifecycle/save state and ghost-house capacity, signed OAM/sprite parts, parked tiles, independent sprite draws, transitions, Map16/pipe variants, anchored HUD, parallax, presentation camera timing, in-between pictures and immutable VRAM raster storage: passed");return 0; }

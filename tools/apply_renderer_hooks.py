@@ -8,7 +8,19 @@ from pathlib import Path
 import re
 
 PCS = (0x02A82E, 0x01B844, 0x01AC7C, 0x02D076, 0x03B8A8, 0x02A204, 0x019E93, 0x019F5A,
-       0x02A916, 0x02AFB3, 0x029B0C, 0x029B12, 0x02A2BE, 0x00E49A, 0x01F76C)
+       0x02A916, 0x02AFB3, 0x029B0C, 0x029B12, 0x02A2BE, 0x00E49A, 0x01F76C,
+       0x02FA83, 0x00E9C8,
+       # Turns of the small effects (src/smw_wide_effects.c): start and end.
+       0x02903D, 0x029046, 0x0299F1, 0x02ADC9, 0x028B6E,
+       0x029398, 0x029049, 0x0299DF, 0x02ADC5, 0x028B74)
+# Tests against the native picture: branch, and where its straight-line code
+# starts. An entry point may begin a block anywhere between the two.
+BRANCHES = {0x00E9A5: 0x00E9A1, 0x00FD5E: 0x00FD5A, 0x00FE56: 0x00FE4A, 0x01C5B2: 0x01C5AE,
+            0x028AF9: 0x028AF5, 0x028D0F: 0x028CFF, 0x028D59: 0x028D4F, 0x028D99: 0x028D8B,
+            0x028E2B: 0x028E20, 0x028E2F: 0x028E2D, 0x028EAC: 0x028EA1, 0x028EEC: 0x028EE1,
+            0x028F39: 0x028F2F, 0x028FED: 0x028FDD, 0x02922B: 0x029221, 0x02970C: 0x029701,
+            0x029755: 0x02974A, 0x0297BC: 0x0297B2, 0x029842: 0x029838, 0x029A31: 0x029A29,
+            0x02AE81: 0x02AE5B, 0x02AE8D: 0x02AE83}
 # The normal sprite dispatcher is currently certified LLE-only. Its interpreter
 # boundaries are always armed; instrument them too if a future generator emits it.
 OPTIONAL_PCS = (0x0180AF, 0x0180B2)
@@ -64,6 +76,11 @@ def apply(text):
         if block == '02A823' and 'if (cpu->_flag_N == 1)' in line:
             out.append('    /*SMW-HOST*/ { extern void SmwRendererGuestHook(CpuState *, uint32_t); SmwRendererGuestHook(cpu, 0x02A826u); }\n')
             found.add('frontier')
+        if block and re.match(r'\s*if \(cpu->_flag_[ZNCV] == [01]\)', line):
+            for pc, start in BRANCHES.items():
+                if start <= int(block, 16) <= pc:
+                    out.append(f'    /*SMW-HOST*/ {{ extern void SmwRendererGuestHook(CpuState *, uint32_t); SmwRendererGuestHook(cpu, 0x{pc:06X}u); }}\n')
+                    found.add(pc)
         # Both public entries emit the same horizontal cull: the generic
         # entry includes LDY in its block, while FireballEntry starts after it.
         if block in ('02A1A4', '02A1A7') and 'if (cpu->_flag_Z == 0)' in line:
@@ -99,7 +116,7 @@ def main():
         changed, hits = apply(text)
         found |= hits
         if changed != text: updates.append((path, changed))
-    missing = set(PCS) | {'draw', 'fireball', 'frontier', 'wing_cull', 'sprite_allocation', 'baseball_cull', 'player_cull', 'player_contact', 'shooter_tail'}
+    missing = set(PCS) | set(BRANCHES) | {'draw', 'fireball', 'frontier', 'wing_cull', 'sprite_allocation', 'baseball_cull', 'player_cull', 'player_contact', 'shooter_tail'}
     missing -= found
     if missing: raise SystemExit(f'Missing required renderer hook sites: {missing}')
     for path, changed in updates: path.write_text(changed, encoding='utf-8', newline='\n')
