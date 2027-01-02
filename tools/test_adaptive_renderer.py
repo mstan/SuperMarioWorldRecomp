@@ -133,7 +133,7 @@ def main():
         '-DSMW_RASTER_FULL_COPY='+str(int(args.full_copy)),
         '-DSMW_RASTER_TRACK_WRITES='+str(int(not args.byte_compare)),
         '-Isrc','-Isnesrecomp/runner/src','test/renderer/renderer_test.c',
-        'src/smw_renderer_hooks.c','src/smw_video.c','src/smw_renderer.c',str(ppu_object),
+        'src/smw_renderer_hooks.c','src/smw_wide_effects.c','src/smw_video.c','src/smw_renderer.c',str(ppu_object),
         str(layout_object),'-Wl,--gc-sections','-lm','-o',str(test)],cwd=ROOT,env=shared_env(env),check=True)
     subprocess.run([str(test)],env=shared_env(env),check=True)
     import importlib.util
@@ -149,6 +149,10 @@ def main():
     assert 'wing_cull' in hits and patched.count('SmwRendererGuestHook(cpu, 0x019E6Du)')==1
     _,hits=hooks.apply('    cpu_trace_block(cpu, 0x019E3C);\n    if (cpu->_flag_Z == 0) { goto L_OTHER; }\n')
     assert 'wing_cull' not in hits
+    for block,hit in (('00E9A1',0x00E9A5),('0297B2',0x0297BC),('0297B4',0x0297BC),('0297BE',None)):
+        patched,hits=hooks.apply(f'    cpu_trace_block(cpu, 0x{block});\n    if (cpu->_flag_D) {{\n    }}\n    if (cpu->_flag_C == 1) {{ goto L_X; }}\n')
+        assert hits==({hit} if hit else set()) and patched.count('SmwRendererGuestHook(cpu, ')==bool(hit)
+        assert hooks.apply(patched)[0]==patched
     for name in ('ParseLevelSpriteList_M1X1', 'ParseLevelSpriteList_Entry2_M1X1', 'SprXXX_LoadShooter_M1X1'):
         source=f'RecompReturn {name}(CpuState *cpu) {{\n    cpu_trace_block(cpu, 0x02A8D8);\n'
         patched,hits=hooks.apply(source)

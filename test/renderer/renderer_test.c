@@ -563,6 +563,95 @@ static void parallax(void) {
     assert(((uint32_t *)surface)[80*1118+431+x]==((red<<3)|(red>>2))<<16);
   }
 }
+/* Scenery stands still while the picture does. The camera leaves the edge of a
+ * level at once, the view only when the camera has passed the added part of it.
+ * BG3's scroll is set in the middle of the picture, one game frame ahead. */
+static unsigned strip(int at) { return ((at>>3)&7)*4+1+(at&7)%3; }
+static void check_strip(int width,int at) {
+  const uint32_t *line=(const uint32_t *)surface+80*width;
+  for(int x=0;x<width;++x) {
+    unsigned red=strip(x+at);
+    assert(line[x]==((red<<3)|(red>>2))<<16);
+  }
+}
+static void scenery_frame(unsigned layer,int camera,int next,int scroll) {
+  word(0x1a,camera);SmwRendererLatchFrame();word(0x1a,next);
+  SmwRendererBeginFrame();
+  for(int y=1;y<=224;++y) {
+    /* Above its first line BG3 is the status bar, at no scroll. */
+    test_ppu.hScroll[layer]=layer==2 && y<38?0:scroll;
+    test_ppu.vScroll[layer]=layer==2 && y<38?0:192;
+    SmwRendererCaptureLine(&test_ppu,y);
+  }
+  SmwRendererCompleteFrame();
+}
+static void scenery(void) {
+  memset(g_ram,0,sizeof(g_ram));memset(&test_ppu,0,sizeof(test_ppu));memset(native,0,sizeof(native));
+  SmwRendererResetScene();g_ram[0x100]=20;g_ram[0x5e]=12;
+  g_smw_video=(SmwVideoSettings){true,true,0};
+  test_ppu.inidisp=15;test_ppu.bgmode=1;
+  for(int i=0;i<128;++i)test_ppu.oam[i*2]=0xf000;
+  test_ppu.bgXsc[1]=0x20;test_ppu.bgXsc[2]=0x30;test_ppu.bgTileAdr=0x440;
+  for(int i=1;i<32;++i)test_ppu.cgram[i]=i;
+  /* The same strip for BG2 (16 colours) and for BG3 (4 colours, 8 palettes). */
+  for(int ty=0;ty<32;++ty)for(int tx=0;tx<32;++tx) {
+    test_ppu.vram[0x2000+ty*32+tx]=16+(tx&3)+((tx&4)<<8);
+    test_ppu.vram[0x3000+ty*32+tx]=(tx&7)<<10;
+  }
+  for(int tile=0;tile<4;++tile)for(int x=0;x<8;++x)for(int bit=0;bit<4;++bit)
+    if(strip(tile*8+x)&(1u<<bit))for(int y=0;y<8;++y)
+      test_ppu.vram[0x4000+(16+tile)*16+y+(bit/2)*8]|=1u<<(7-x+(bit%2)*8);
+  for(int x=0;x<8;++x)for(int bit=0;bit<2;++bit)
+    if(strip(x)&(1u<<bit))for(int y=0;y<8;++y)test_ppu.vram[0x4000+y]|=1u<<(7-x+bit*8);
+  enum { Bg2None,Bg2Half,Bg2Moves,Bg2Waits,Bg2Runs,Bg3Cave,Bg3Castle,Bg3Drifts,Bg3Tide,Bg3Sprite,Kinds };
+  static const int speeds[]={0,1,2,1,0,3,1,1,2,4,1,1,1,2,0,5,1};
+  for(int kind=0;kind<Kinds;++kind) {
+    int width=342,extra=(width-256)/2,last=12*256-width;
+    unsigned layer=kind>=Bg3Cave?2:1;
+    g_smw_viewport=(SmwViewport){width,extra,16.0/9};
+    test_ppu.screenEnabled[0]=1u<<layer;
+    g_ram[0x1413]=kind==Bg2Half?2:0;
+    g_ram[0x143f]=kind==Bg2Moves?9:kind==Bg2Waits || kind==Bg2Runs?13:0;
+    g_ram[0x1931]=kind==Bg3Cave?3:kind==Bg3Drifts?9:1;
+    g_ram[0x1403]=kind==Bg3Tide;g_ram[0x13d5]=kind==Bg3Sprite;
+    for(int side=0;side<2;++side) {
+      SmwRendererResetScene();
+      int camera=side?11*256-extra-10:0,end=side?11*256:extra+10,taken=camera,last_camera=camera;
+      for(int frame=0;camera<end;++frame) {
+        int next=camera+speeds[frame%17];
+        if(next>end)next=end;
+        /* BG3's scroll comes from the next frame, a fast BG2's from the last. */
+        int from=layer==2?next:kind==Bg2Runs && frame>=20?last_camera:camera,own=kind==Bg2Half || kind==Bg3Sprite || kind==Bg3Cave || kind==Bg3Castle?0:frame;
+        g_ram[0x1b9a]=kind==Bg2Runs && frame>=20;
+        g_ram[0x17bd]=(uint8_t)(camera-last_camera);
+        if(frame<20)taken=camera;
+        int origin=from-SmwLevelViewOffset(g_smw_viewport,from,0,12),scroll,at;
+        assert(origin==(from<extra?0:from-extra>last?last:from-extra));
+        switch(kind) {
+          case Bg2None: case Bg2Waits: scroll=at=17;break;
+          case Bg2Moves: scroll=at=own;break;
+          case Bg2Half: case Bg3Cave: case Bg3Castle: scroll=from/2;at=origin/2;break;
+          case Bg2Runs:
+            scroll=own+(frame<20?0:from-taken);
+            at=own+(frame<20?0:origin-(taken-SmwLevelViewOffset(g_smw_viewport,taken,0,12)));break;
+          case Bg3Sprite: scroll=5;at=5-SmwLevelViewOffset(g_smw_viewport,camera,0,12);break;
+          default: scroll=own+from;at=own+origin;
+        }
+        static int before;
+        scenery_frame(layer,camera,next,scroll);
+        SmwRendererSetPhase(1);SmwRendererDraw(surface,(size_t)width*4,native);check_strip(width,at);
+        /* In between: part of the way, and no way at all where it stood still. */
+        if(frame && kind!=Bg3Sprite) {
+          int part=1+frame%3;
+          SmwRendererSetPhase(part/4.0);SmwRendererDraw(surface,(size_t)width*4,native);
+          check_strip(width,at-(int)lround((1-part/4.0)*(at-before)));
+        }
+        before=at;last_camera=camera;camera=next;
+      }
+    }
+  }
+  SmwRendererSetPhase(1);SmwRendererResetScene();
+}
 static void camera_timing(void) {
   /* Reuse parallax's uniquely colored tile strip as foreground terrain. */
   g_ram[0x1925]=0;test_ppu.screenEnabled[0]=1|16;
@@ -801,4 +890,114 @@ static void mosaic(void) {
   assert(pixel[3*342+offset]==pixel[offset] && pixel[4*342+offset]==pixel[7*342+offset]);
   test_ppu.mosaic=0;SmwRendererResetScene();
 }
-int main(void) { geometry();level_edges();mosaic();spawn();shooter_continuation();spawn_lifecycle();ghost_house_capacity();objects();sprite_parts();parked_tiles();completed_draws();transitions();map16();pipe_variants();hud();parallax();camera_timing();between_frames();raster_storage();puts("geometry, level edges, mosaic grid, shooter continuation, spawn lifecycle/save state and ghost-house capacity, signed OAM/sprite parts, parked tiles, independent sprite draws, transitions, Map16/pipe variants, anchored HUD, parallax, presentation camera timing, in-between pictures and immutable VRAM raster storage: passed");return 0; }
+/* Self-scrolling levels: Mario stops, and is pushed out, at the edges of the view. */
+static void autoscroll_edges(void) {
+  CpuState cpu={0};memset(g_ram,0,sizeof(g_ram));g_ram[0x100]=20;g_ram[0x5e]=20;
+  g_smw_video=(SmwVideoSettings){true,true,0};g_smw_viewport=(SmwViewport){398,71,16.0/9};
+  g_ram[0x143e]=1;
+  /* camera, screen x, past the edge, right edge, fatal. The left margin is 0 at
+   * the start of the level and the whole added view at its end (20 screens). */
+  const struct { int camera,x; bool over,right,fatal; } cases[]={
+    {2048,-71+8,false,false,false},{2048,-71+7,true,false,false},{2048,-72,true,false,true},
+    {2048,0xe8+71,false,false,false},{2048,0xe9+71,true,true,false},{2048,0xf0+71,true,true,true},
+    {0,8,false,false,false},{0,7,true,false,false},{0,0xe8+142,false,false,false},{0,0xe9+142,true,true,false},
+    {4864,8-142,false,false,false},{4864,7-142,true,false,false},{4864,0xe9,true,true,false}};
+  for(unsigned i=0;i<sizeof(cases)/sizeof(*cases);++i) {
+    word(0x1a,cases[i].camera);word(0x1462,cases[i].camera);word(0x94,cases[i].camera+cases[i].x);
+    cpu._flag_C=!cases[i].fatal;SmwRendererGuestHook(&cpu,0x00E9A5);
+    assert(cpu._flag_C==cases[i].fatal && (cpu.P&1)==cases[i].fatal);
+    cpu._flag_Z=1;cpu._flag_N=!cases[i].over;cpu.Y=7;SmwRendererGuestHook(&cpu,0x00E9C8);
+    assert(!cpu._flag_Z && cpu._flag_N==cases[i].over && ((cpu.P>>7)&1)==cases[i].over);
+    if(cases[i].over) assert(cpu.Y==!cases[i].right);
+  }
+  /* The game's own test stands in every other scene, and without the wide view. */
+  word(0x1a,2048);word(0x1462,2048);word(0x94,2048-40);
+  for(int mode=0;mode<5;++mode) {
+    g_ram[0x143e]=mode==0?0:mode==1?3:0x0c;g_ram[0x1411]=mode==2;g_ram[0x5b]=mode==3;
+    g_smw_video.enabled=mode!=4;
+    cpu.Y=7;cpu._flag_N=1;cpu._flag_C=1;
+    SmwRendererGuestHook(&cpu,0x00E9C8);SmwRendererGuestHook(&cpu,0x00E9A5);
+    assert(cpu.Y==7 && cpu._flag_N==1 && cpu._flag_C==1);
+  }
+}
+static const uint32_t *draw_objects(void) {
+  for(int i=0;i<128;++i) {
+    test_ppu.oam[i*2]=(uint16_t)(g_ram[0x200+i*4]|(g_ram[0x201+i*4]<<8));
+    test_ppu.oam[i*2+1]=(uint16_t)(g_ram[0x202+i*4]|(g_ram[0x203+i*4]<<8));
+  }
+  SmwRendererLatchFrame();SmwRendererBeginFrame();
+  for(int y=1;y<=224;++y)SmwRendererCaptureLine(&test_ppu,y);
+  SmwRendererDraw(surface,(size_t)g_smw_viewport.width*4,native);
+  return (const uint32_t *)surface;
+}
+static void object_scene(int width,int camera) {
+  memset(g_ram,0,sizeof(g_ram));memset(&test_ppu,0,sizeof(test_ppu));
+  SmwRendererResetScene();g_ram[0x100]=20;g_ram[0x5e]=20;word(0x1a,camera);
+  g_smw_video=(SmwVideoSettings){true,true,0};g_smw_viewport=(SmwViewport){width,(width-256)/2,16.0/9};
+  test_ppu.inidisp=15;test_ppu.bgmode=1;test_ppu.screenEnabled[0]=16;
+  test_ppu.cgram[129]=31;
+  for(int y=0;y<8;++y)test_ppu.vram[y]=0xff;
+  for(int i=0;i<128;++i)g_ram[0x201+i*4]=0xf0;
+}
+/* Flames belong to candles of a background that moves at half speed and repeats
+ * in the added view: each visible candle has its flame, in the same place. */
+static void candle_flames(void) {
+  const int width=912, left=328;
+  object_scene(width,2048);
+  g_ram[0x1413]=2;g_ram[0x1925]=0; /* BG2 follows at half speed */
+  CpuState cpu={0};cpu.X=1;cpu.Y=0xf4;g_ram[0x1893]=5;
+  word(0x3f4,100*256+40);word(0x3f6,0x3000);
+  SmwRendererGuestHook(&cpu,0x02FA83);
+  const uint32_t *line=draw_objects()+100*width;
+  int shift=left+(2048-left)/2-2048/2, flames=0;
+  for(int x=0;x<width;++x) {
+    bool flame=((x-left-40+shift)&255)<8;
+    assert((line[x]!=0)==flame);
+    flames+=flame;
+  }
+  assert(flames>=24);
+}
+/* Small effects beyond the native picture. */
+static void wide_effects(void) {
+  const int width=398, left=71, camera=2048;
+  CpuState cpu={0};
+  object_scene(width,camera);
+  /* A question block hit at x=-50 keeps bouncing there, and not at x=206. */
+  int x=camera-50;
+  g_ram[0x1699]=3;g_ram[0x16a5]=(uint8_t)x;g_ram[0x16ad]=(uint8_t)(x>>8);
+  SmwRendererGuestHook(&cpu,0x02903D);
+  cpu._flag_Z=0;SmwRendererGuestHook(&cpu,0x02922B);assert(cpu._flag_Z);
+  word(0x200,100*256+((x-camera)&255));word(0x202,0x3000);
+  SmwRendererGuestHook(&cpu,0x029398);
+  const uint32_t *line=draw_objects()+100*width;
+  assert(line[left-50] && !line[left+206]);
+  /* Outside the view, and for an effect inside the picture, nothing changes. */
+  x=camera-100;g_ram[0x16a5]=(uint8_t)x;g_ram[0x16ad]=(uint8_t)(x>>8);
+  SmwRendererGuestHook(&cpu,0x02903D);SmwRendererGuestHook(&cpu,0x02922B);assert(!cpu._flag_Z);
+  SmwRendererGuestHook(&cpu,0x029398);
+  /* Its coin: BCS would end it, because (x & 255) is past the native edge. */
+  object_scene(width,camera);x=camera-4;
+  g_ram[0x17d0]=1;g_ram[0x17e0]=(uint8_t)x;g_ram[0x17ec]=(uint8_t)(x>>8);
+  SmwRendererGuestHook(&cpu,0x0299F1);
+  cpu._flag_C=1;SmwRendererGuestHook(&cpu,0x029A31);assert(!cpu._flag_C);
+  SmwRendererGuestHook(&cpu,0x0299DF);
+  /* Smoke has only a low byte. Beside a sprite at x=300 it is at 304, not 48. */
+  object_scene(width,camera);SmwRendererStateLoaded(1);
+  word(0x94,camera+100);
+  cpu.X=5;g_ram[0xe4+5]=(uint8_t)(camera+300);g_ram[0x14e0+5]=(camera+300)>>8;
+  SmwRendererGuestHook(&cpu,0x0180AF);
+  g_ram[0x17c0]=1;g_ram[0x17c8]=(uint8_t)(camera+304);g_ram[0x17cc]=0x1b;
+  SmwRendererGuestHook(&cpu,0x0180B2);
+  cpu.X=0;SmwRendererGuestHook(&cpu,0x029046);
+  cpu._flag_C=1;SmwRendererGuestHook(&cpu,0x029755);assert(!cpu._flag_C);
+  /* A rewind forgets the place, which must not change what the game does. */
+  word(0x220,100*256+48);word(0x222,0x3000);
+  SmwRendererGuestHook(&cpu,0x029049);
+  line=draw_objects()+100*width;
+  assert(line[left+304] && !line[left+48]);
+  /* Mario makes skid smoke wherever he is visible. */
+  word(0x7e,0xffd0);cpu._flag_Z=0;SmwRendererGuestHook(&cpu,0x00FE56);assert(cpu._flag_Z);
+  g_ram[0x72]=1;SmwRendererGuestHook(&cpu,0x00FE56);assert(!cpu._flag_Z);
+  word(0x7e,0xff00);SmwRendererGuestHook(&cpu,0x00FD5E);assert(!cpu._flag_Z);
+}
+int main(void) { geometry();level_edges();mosaic();autoscroll_edges();candle_flames();wide_effects();spawn();shooter_continuation();spawn_lifecycle();ghost_house_capacity();objects();sprite_parts();parked_tiles();completed_draws();transitions();map16();pipe_variants();hud();parallax();camera_timing();between_frames();scenery();raster_storage();puts("geometry, level edges, mosaic grid, self-scrolling edges, candle flames, small effects, shooter continuation, spawn lifecycle/save state and ghost-house capacity, signed OAM/sprite parts, parked tiles, independent sprite draws, transitions, Map16/pipe variants, anchored HUD, parallax, scenery at level edges, presentation camera timing, in-between pictures and immutable VRAM raster storage: passed");return 0; }

@@ -1,4 +1,5 @@
 #include "smw_renderer.h"
+#include "smw_wide_effects.h"
 #include "cpu_state.h"
 #include "snes/interp_bridge.h"
 #include "common_rtl.h"
@@ -46,6 +47,7 @@ void SmwRendererLoadExtra(SaveLoadInfo *sli,uint32_t version) {
 void SmwRendererStateLoaded(uint32_t version) {
   (void)version;
   SmwRendererResetScene();
+  SmwWideEffectsReset();
   if(restored_extra) spawn_state=restored_spawn;
   else reset_spawns();
   restored_extra=false;
@@ -86,6 +88,28 @@ int SmwRendererShooterTail(CpuState *c) {
 }
 static int left_margin(CpuState *c) {
   return SmwLevelViewOffset(g_smw_viewport,r16(c,0x1a),r8(c,0x5b),r8(c,0x5e));
+}
+
+/* A level that scrolls by itself holds Mario inside the picture ($00:E9A1).
+ * Use the edges of the view instead, which are the native ones in a native view. */
+static bool autoscroll(CpuState *c) {
+  unsigned command=r8(c,0x143e);
+  return (command==1 || command==0x0c) && !r8(c,0x1411) && !(r8(c,0x5b)&1);
+}
+static void autoscroll_edge(CpuState *c,uint32_t pc) {
+  int camera=r16(c,0x1462), x=(int16_t)(r16(c,0x94)-camera);
+  int left=SmwLevelViewOffset(g_smw_viewport,camera,r8(c,0x5b),r8(c,0x5e));
+  int right=g_smw_viewport.width-256-left;
+  if(pc==0x00E9A5) {
+    /* BCS: pushed out of the picture by the scene, which is fatal. */
+    bool out=x<-left || x>=0xf0+right;
+    c->_flag_C=out;c->P=(uint8_t)((c->P&~1)|out);
+    return;
+  }
+  /* Y says which edge, N that he is past it. The stop itself stays the game's. */
+  bool over=x>0xe8+right, under=x<8-left;
+  c->Y=!over;c->_flag_Z=0;c->_flag_N=over || under;
+  c->P=(uint8_t)((c->P&~0x82)|(c->_flag_N?0x80:0));
 }
 
 /* Preset $11's ROM table ($07:F000) reserves $30-$7F for slots 6/7 and
@@ -153,6 +177,7 @@ void SmwRendererGuestHook(CpuState *c,uint32_t pc) {
   pc &= 0x7fffff;
   if(pc==0x0180B2 || pc==0x029B12) {
     SmwRendererEndActor();
+    if(active(c)) SmwWideEffectsMade(c);
     return;
   }
   if(pc==0x02A8D8) {
@@ -171,6 +196,21 @@ void SmwRendererGuestHook(CpuState *c,uint32_t pc) {
     return;
   }
   if(!active(c)) return;
+  if(SmwWideEffectsHook(c,pc)) return;
+  if(pc==0x00E9A5 || pc==0x00E9C8) {
+    if(autoscroll(c)) autoscroll_edge(c,pc);
+    return;
+  }
+  if(pc==0x02FA83) {
+    /* $02:FA16 puts a candle flame on its BG2 candle, modulo 256, with a
+     * second copy in slot 123 when the first one crosses the left edge. */
+    unsigned index=c->X&255,offset=c->Y&255;
+    if(index<4 && r8(c,0x1892+index)==5) {
+      SmwRendererRecordBackgroundTile(64+offset/4);
+      if(r8(c,0x300+offset)>=240) SmwRendererRecordBackgroundTile(123);
+    }
+    return;
+  }
   if(pc==0x01F76C) {
     /* A waiting placed egg uses IsSprOffScreen before its native proximity
      * test. Preserve the vertical test and the native OAM ninth-bit byte;
@@ -223,6 +263,7 @@ void SmwRendererGuestHook(CpuState *c,uint32_t pc) {
   }
   if(pc==0x0180AF || pc==0x029B0C) {
     SmwRendererBeginActor(pc==0x029B0C,c->X&0xffff);
+    if((c->X&0xffff)<(pc==0x029B0C?10u:12u)) SmwWideEffectsMaker(c,pc==0x029B0C,c->X&0xffff);
     return;
   }
   if(pc==0x02A27E) {
@@ -417,7 +458,13 @@ void SmwRendererInstallHooks(void) {
                         0x019E6D,0x019E93,0x019F5A,0x0180E5,0x02A916,0x02AFB3,
                         0x01A393,0x02D3A6,0x03B78E,
                         0x0180AF,0x0180B2,0x029B0C,0x029B12,0x02A27E,0x02A2BE,
-                        0x00E498,0x00E49A,0x01A7F3,0x01F76C};
+                        0x00E498,0x00E49A,0x01A7F3,0x01F76C,0x02FA83,0x00E9A5,0x00E9C8,
+                        /* smw_wide_effects.c */
+                        0x02903D,0x029046,0x0299F1,0x02ADC9,0x028B6E,
+                        0x029398,0x029049,0x0299DF,0x02ADC5,0x028B74,
+                        0x02922B,0x029A31,0x02AE81,0x02AE8D,0x028D0F,0x028D59,0x028D99,0x028E2B,0x028E2F,
+                        0x028EAC,0x028EEC,0x028F39,0x028FED,0x02970C,0x029755,0x0297BC,0x029842,
+                        0x00FD5E,0x00FE56,0x01C5B2,0x028AF9};
   for(unsigned i=0;i<sizeof(pcs)/sizeof(*pcs);++i)
     interp_bridge_set_pre_opcode_hook(pcs[i],SmwRendererGuestHook);
 }
