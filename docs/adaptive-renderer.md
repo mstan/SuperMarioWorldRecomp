@@ -76,6 +76,9 @@ sliding with the embedded 256-pixel camera while the wider view is clamped to
 either level edge. Captured animation, scanline offsets and tilemaps remain
 authoritative. Layer 2 terrain keeps its world projection. The correction is
 derived each frame, so resizing or loading a save needs no parallax history.
+BG3 behind caves and castles ($05:C421) is projected in the same way, and so is
+a BG2 that a scroll command moves. Without this the scenery slides while the
+picture still stands at the level's edge.
 Horizontal pipes select their ROM graphics variant from the pipe's world
 screen. SMW's live pipe pointer table belongs to the strip currently being
 streamed, so reusing it across the expanded view would change pipe colors
@@ -177,6 +180,8 @@ screen addressing, all eight pipe definitions across four screen variants,
 spawn lookahead/original policy, fireballs, OAM reuse and
 coordinates beyond 2048, and actual HUD pixels at three wide ratios and two
 camera positions. The generated hook pass is checked for idempotence.
+The scenery check moves the camera from and to both level edges for each kind of
+BG2 and BG3 scroll, whole frames and in-between pictures included.
 Background pixel checks cover zero/full/half-speed parallax, odd camera
 positions, both level edges, retained scanline offsets and Layer 2 terrain.
 
@@ -330,7 +335,7 @@ data are local artifacts and are not committed.
 Each selected capture also writes `frame-NNNNNN.draws.json`, identifying retained
 host pieces by guest OAM entry, final image, coordinates and source actor.
 Frame diagnostics include the presentation and simulation cameras, captured
-raster scroll and native-view offset. Diagnostics also record `spawns.csv` (candidates, successful loads, suppressed
+raster scroll, native-view offset, and the scroll and shift of BG2 and BG3. Diagnostics also record `spawns.csv` (candidates, successful loads, suppressed
 reactivation and rearming) and `sprites.csv` (per-frame entity state).
 
 ## Scenes that are held to the 4:3 picture

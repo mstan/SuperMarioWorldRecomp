@@ -65,14 +65,19 @@ static uint32_t native_control[256*224];
 enum { MAX_MOTION = 8 };
 typedef struct Scene {
   bool valid;
-  int camera[2], native_x;
+  int camera[2], native_x, shift[3];
   uint16_t scroll[224][2][3], oam[256];
   uint8_t high[32];
   DrawList draws;
 } Scene;
 static Scene scenes[2], *newer = &scenes[0], *older = &scenes[1];
 static double phase = 1;
-static int slot_behind[128][2], camera_behind;
+static int slot_behind[128][2];
+/* Where the scenery layers are drawn, beside their place in the native picture. */
+static int layer_shift[3];
+/* The camera that BG3's scroll was made from, and the one at which a fast BG2
+ * started; -1 when that was not seen. */
+static int bg3_camera, fast_camera = -1;
 int SmwRendererNativeOffset(void) { return g_smw_video.enabled ? native_x : 0; }
 bool SmwRendererIsLevelScene(void) { return level_scene; }
 static bool world_layer(unsigned layer) {
@@ -92,18 +97,38 @@ static bool short_ground_scene(void) {
   return !(frame_ram[0x5b]&1) && frame_ram[0x5e]==1 &&
       ((level==0 && tileset==7) || (level==0x28 && tileset==4));
 }
+static int view_offset(int camera) {
+  return SmwLevelViewOffset(g_smw_viewport,camera,frame_ram[0x5b],frame_ram[0x5e]);
+}
+/* Scenery follows the camera at full speed, at half speed or not at all.
+ * Project that part from the visible origin, not from the embedded 256px view.
+ * Otherwise scenery slides while the picture stands still at a level's edge,
+ * and the camera in the middle of the view is still on its way there. Captured
+ * animation, IRQ/HDMA offsets and native rounding stay as they are, with no
+ * history to reset on load or resize. */
+static int half_speed(int camera,int offset) { return offset+(camera-offset)/2-camera/2; }
 static int background_shift(void) {
   if (world_layer(1)) return 0;
-  /* $00:F79D: BG2 follows BG1 at zero, full or half speed. Project that
-   * camera component from the visible origin, not the embedded 256px view.
-   * Otherwise the left clamp drags scenery with Mario until native_x stops
-   * growing. The difference retains captured animation/IRQ/HDMA offsets and
-   * native integer rounding, with no history to reset on load or resize. */
+  /* $05:C7BC: once started, the fast BG2 adds its own speed and BG1's last
+   * step ($17BD), one frame late, to where it stood. */
+  if (frame_ram[0x143f]==13 && frame_ram[0x1b9a])
+    return native_x-view_offset(read16(frame_ram,0x1a)-(int8_t)frame_ram[0x17bd])+
+        (fast_camera<0?g_smw_viewport.extra:view_offset(fast_camera));
+  /* $00:F79D */
   unsigned setting = frame_ram[0x1413];
   if (!setting) return native_x;
-  if (setting == 1) return 0;
-  int camera = read16(frame_ram,0x1a)-camera_behind, origin = camera-native_x;
-  return native_x + origin/2 - camera/2;
+  return setting==1?0:half_speed(read16(frame_ram,0x1a),native_x);
+}
+/* $05:C40C: BG3 behind a cave or a castle follows at half speed, a tide or
+ * drifting scenery at full speed. With $13D5 set it belongs to a sprite or a
+ * message in the native picture. */
+static int bg3_shift(void) {
+  if (frame_ram[0x13d5]) return 0;
+  unsigned tileset=frame_ram[0x1931];
+  int offset=view_offset(bg3_camera);
+  if (!frame_ram[0x1403] && (tileset==1 || tileset==3))
+    return native_x+half_speed(bg3_camera,offset)-offset;
+  return view_offset(read16(frame_ram,0x1a))-offset;
 }
 static unsigned rom16(unsigned bank, unsigned a) {
   if (!g_rom || a < 0x8000 || a > 0xfffe || bank > 15) return 0;
@@ -208,7 +233,7 @@ static int compare_draw(const void *a,const void *b) {
   return x->order<y->order?-1:x->order!=y->order;
 }
 void SmwRendererResetScene(void) {
-  level_scene=false;
+  level_scene=false;fast_camera=-1;
   newer->valid=older->valid=false;
   hardware_raster.tracking=false;
   memset(pending,0,sizeof(pending));
@@ -226,6 +251,8 @@ void SmwRendererLatchFrame(void) {
    * live RAM at scanout instead mixes the next camera with the uploaded tiles,
    * making a clamped viewport move by the changing per-tick camera delta. */
   if (g_smw_video.enabled) memcpy(frame_ram,g_ram,sizeof(frame_ram));
+  if (g_ram[0x143f]!=13) fast_camera=-1;
+  else if (!g_ram[0x1b9a]) fast_camera=read16(g_ram,0x1a);
   unsigned mode=g_ram[0x100];
   if (mode==0x13 || mode==0x14) level_scene=true;
   else if (mode!=0x0b && mode!=0x0f && mode!=0x15 && mode!=0x18)
@@ -282,9 +309,12 @@ void SmwRendererBeginFrame(void) {
   if (!g_smw_video.enabled) return;
   capture_failed = !SnesRasterSnapshotBegin(&vram_snapshots, 0x10000, 224);
   native_x = g_smw_viewport.extra;
-  if (level_scene)
-    native_x = SmwLevelViewOffset(g_smw_viewport, read16(frame_ram, 0x1a), frame_ram[0x5b], frame_ram[0x5e]);
+  if (level_scene) native_x = view_offset(read16(frame_ram, 0x1a));
   if (level_scene && castle_entrance()) native_x=g_smw_viewport.width-256;
+  /* The status bar's IRQ sets BG3's scroll in the middle of the picture, from
+   * the game frame that has just run: one frame ahead of the other layers. */
+  bg3_camera=read16(g_ram,0x1a);
+  layer_shift[1]=background_shift();layer_shift[2]=bg3_shift();
 }
 void SmwRendererBeginHardwareRaster(const Ppu *p) {
   hardware_raster.tracking=false;
@@ -338,6 +368,7 @@ void SmwRendererCompleteFrame(void) {
   if (!scene->valid) return;
   for (int axis=0;axis<2;++axis) scene->camera[axis]=(int16_t)read16(frame_ram,0x1a+axis*2);
   scene->native_x=native_x;
+  memcpy(scene->shift,layer_shift,sizeof(scene->shift));
   for (int y=0;y<224;++y) {
     memcpy(&raster,lines[y].regs,sizeof(lines[y].regs));
     memcpy(scene->scroll[y][0],raster.hScroll,sizeof(scene->scroll[y][0]));
@@ -360,6 +391,15 @@ static int scroll_behind(int y,int axis,int layer) {
   int delta=wrapped(newer->scroll[y][axis][layer]-older->scroll[y][axis][layer],1024);
   return abs(delta)>MAX_MOTION?0:behind(delta);
 }
+/* Scenery moves as it is seen. Its scroll and its shift can both change while
+ * the picture stands still, and rounding them apart would make it tremble. */
+static int seen(const Scene *scene,int y,int layer) {
+  return scene->scroll[y][0][layer]+scene->shift[layer]-scene->native_x;
+}
+static int shift_between(int y,int layer) {
+  int now=seen(newer,y,layer), delta=wrapped(now-seen(older,y,layer),1024);
+  return now-(abs(delta)>MAX_MOTION?0:behind(delta))+native_x-raster.hScroll[layer];
+}
 static bool sprite_moved(int dx,int dy,const int pan[2]) {
   return abs(dx+pan[0])<=MAX_MOTION && abs(dy+pan[1])<=MAX_MOTION;
 }
@@ -370,7 +410,6 @@ static bool prepare_between(void) {
   if (phase>=1 || !newer->valid || !older->valid || g_ppu->extraObjectCount) return false;
   const int pan[2]={newer->camera[0]-older->camera[0],newer->camera[1]-older->camera[1]};
   if (abs(pan[0])>MAX_MOTION || abs(pan[1])>MAX_MOTION) return false;
-  camera_behind=behind(pan[0]);
   /* A piece without an earlier position of its own moves with the level. */
   for (unsigned slot=0;slot<128;++slot) {
     unsigned now=newer->oam[slot*2]>>8, before=older->oam[slot*2]>>8;
@@ -509,7 +548,6 @@ static uint16_t background(const Ppu *p, const RasterLine *l, unsigned layer, in
     x -= ((x % m) + m) % m;
     y -= (y - 1) % m;
   }
-  x += shift;
   /* The entrance is a fixed scene. Keep its building at the right edge and
    * continue the original left grass strip across the exposed foreground. */
   if(layer==0 && x<0 && castle_entrance()) {
@@ -527,7 +565,9 @@ static uint16_t background(const Ppu *p, const RasterLine *l, unsigned layer, in
   /* Preserve the native groups: lives/bonus at left, reserve box centered,
    * TIME/coins/score at right. Sample their original tiles without stretching
    * glyphs or depending on the gameplay camera's position at a level edge. */
-  if (layer == 2 && y <= 40) {
+  bool status_bar = layer == 2 && y <= 40 && !(p->hScroll[2] | p->vScroll[2]);
+  if (status_bar) {
+    shift = 0;
     int sx = x + native_x, width = g_smw_viewport.width;
     if (sx < 112) x = sx;
     else if (sx >= width - 112) x = sx - (width - 256);
@@ -535,7 +575,7 @@ static uint16_t background(const Ppu *p, const RasterLine *l, unsigned layer, in
       x = sx - g_smw_viewport.extra;
     else return 0;
   }
-  if (layer == 2 && (y <= 40 || frame_ram[0x1426]) && (x < 0 || x >= 256)) return 0;
+  if (layer == 2 && (status_bar || frame_ram[0x1426]) && (x < 0 || x >= 256)) return 0;
   if(layer==2 && y>=1 && y<=224) {
     const PpuOverlayCapture *capture=&bg3_capture[y-1];
     if((capture->flags&kPpuOverlayFlag_RemoveFromGame) && x>=capture->x0 && x<capture->x1 &&
@@ -544,7 +584,7 @@ static uint16_t background(const Ppu *p, const RasterLine *l, unsigned layer, in
   unsigned tile_shift = PPU_bigTiles(p, layer) ? 4 : 3;
   int size = 1 << tile_shift;
   int bpp = layer == 2 ? 2 : 4;
-  int px = (x + p->hScroll[layer]) & 1023;
+  int px = (x + shift + p->hScroll[layer]) & 1023;
   int py = (y + p->vScroll[layer]) & 1023;
   unsigned sc = p->bgXsc[layer], tx = (unsigned)px>>tile_shift, ty = (unsigned)py>>tile_shift;
   unsigned addr = (sc & 0xfc)*256 + (tx&31) + (ty&31)*32;
@@ -631,7 +671,7 @@ static void sprites(const Ppu *p, const RasterLine *l, int y, bool between) {
       int x=draw->image.x-lag[0], last=x;
       if (draw->kind==kSmwDraw_Background) {
         /* The tiles that it belongs to repeat across the view, at the same shift. */
-        x=-native_x-63+((x-background_shift()+native_x+63)&255);
+        x=-native_x-63+((x-layer_shift[1]+native_x+63)&255);
         last=g_smw_viewport.width-native_x-1;
       }
       for (;x<=last;x+=256)
@@ -687,9 +727,8 @@ void SmwRendererDraw(uint8_t *pixels,size_t pitch,const uint8_t *stock) {
   bool between=prepare_between();
   const int current_x=native_x;
   if(between) native_x-=behind(newer->native_x-older->native_x);
-  else camera_behind=0;
   bool composed=width==256?between:level;
-  int shift=background_shift();
+  const int whole_shift[3]={layer_shift[0],layer_shift[1],layer_shift[2]};
   if(control) memcpy(native_control,stock,sizeof(native_control));
   for(int y=0;y<224;++y) {
     uint32_t *dst=(uint32_t *)(pixels+y*pitch);
@@ -709,6 +748,8 @@ void SmwRendererDraw(uint8_t *pixels,size_t pitch,const uint8_t *stock) {
     if(raster.inidisp&128) { memset(dst,0,width*4); continue; }
     uint8_t brightness[32];
     for(int i=0;i<32;++i) brightness[i]=ppu_brightness_level(i,raster.inidisp&15);
+    if(between) for(int layer=1;layer<3;++layer)
+      if(!world_layer(layer)) layer_shift[layer]=shift_between(y,layer);
     sprites(&raster,l,y,between);
     if(mode==7) {
       /* The boss arena retains its native projection. Compose the exposed
@@ -729,18 +770,21 @@ void SmwRendererDraw(uint8_t *pixels,size_t pitch,const uint8_t *stock) {
       int x=sx-native_x;
       uint16_t bg[3];
       for(int layer=0;layer<3;++layer)
-        bg[layer]=background(&raster,l,layer,x,y+1,layer==1?shift:0);
+        bg[layer]=background(&raster,l,layer,x,y+1,layer_shift[layer]);
       dst[sx]=compose(&raster,l,brightness,bg,objects[sx],x);
       if(control && x>=0 && x<256) {
         /* Compare the original projection to the native PPU as well. This
          * checks every native-area pixel without excusing a sky rectangle
          * that could also contain broken foreground, sprites or color math. */
-        if(shift) bg[1]=background(&raster,l,1,x,y+1,0);
-        native_control[y*256+x]=shift?compose(&raster,l,brightness,bg,objects[sx],x):dst[sx];
+        for(int layer=1;layer<3;++layer)
+          if(layer_shift[layer]) bg[layer]=background(&raster,l,layer,x,y+1,0);
+        native_control[y*256+x]=layer_shift[1] || layer_shift[2]?
+            compose(&raster,l,brightness,bg,objects[sx],x):dst[sx];
       }
     }
   }
   native_x=current_x;
+  memcpy(layer_shift,whole_shift,sizeof(layer_shift));
 }
 
 /* A far object's wrapped native OAM can alias into the stock image, and a
@@ -762,7 +806,7 @@ static bool alias_footprint(int x,int y) {
     if (((y-(o->position>>8))&255)>=(unsigned)size) continue;
     if (d->kind==kSmwDraw_Background) {
       /* Drawn at every repeat of the shifted BG2, where the original has one. */
-      if (((x-old)&255)<(unsigned)size || ((x-old+background_shift())&255)<(unsigned)size) return true;
+      if (((x-old)&255)<(unsigned)size || ((x-old+layer_shift[1])&255)<(unsigned)size) return true;
       continue;
     }
     if (matches && old==o->x) continue;
@@ -812,13 +856,15 @@ void SmwRendererDiagnostics(const uint8_t *stock, const uint8_t *image, size_t p
   if(!trace) {
     snprintf(path,sizeof(path),"%s/frames.csv",directory);
     trace=fopen(path,"w");
-    if(trace) fprintf(trace,"frame,mode,camera,width,active,far,native_differences,unexplained_differences,parallax_differences,simulation_camera,raster_camera,native_offset,vram_images,vram_copied_bytes,vram_capacity_bytes,vram_compared_bytes\n");
+    if(trace) fprintf(trace,"frame,mode,camera,width,active,far,native_differences,unexplained_differences,parallax_differences,simulation_camera,raster_camera,native_offset,bg2_scroll,bg3_scroll,bg2_shift,bg3_shift,vram_images,vram_copied_bytes,vram_capacity_bytes,vram_compared_bytes\n");
   }
   if(trace) {
     SmwRasterStats storage=SmwRendererGetRasterStats();
-    fprintf(trace,"%u,%u,%d,%d,%u,%u,%u,%u,%u,%u,%u,%d,%u,%llu,%llu,%llu\n",frame,frame_ram[0x100],camera,
+    fprintf(trace,"%u,%u,%d,%d,%u,%u,%u,%u,%u,%u,%u,%d,%u,%u,%d,%d,%u,%llu,%llu,%llu\n",frame,frame_ram[0x100],camera,
             g_smw_viewport.width,active,far,differing,unexplained,parallax,read16(g_ram,0x1a),
-            read16(lines[80].regs,offsetof(Ppu,hScroll)),native_x,storage.vram_images,
+            read16(lines[80].regs,offsetof(Ppu,hScroll)),native_x,
+            read16(lines[80].regs,offsetof(Ppu,hScroll)+2),read16(lines[80].regs,offsetof(Ppu,hScroll)+4),
+            layer_shift[1],layer_shift[2],storage.vram_images,
             (unsigned long long)storage.vram_copied_bytes,(unsigned long long)storage.vram_capacity_bytes,
             (unsigned long long)storage.vram_compared_bytes);
     fflush(trace);
